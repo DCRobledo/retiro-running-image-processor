@@ -137,23 +137,38 @@ export async function editPhoto(
     // Create debug image if requested (shows crop area)
     let debugBuffer: Buffer | undefined
     if (createDebug) {
-      // Create a debug version showing the crop box
-      // We draw a red rectangle on the original image to show what was cropped
+      // First resize the original image, then create matching SVG overlay
+      const debugMaxSize = 1200
+      const scale = Math.min(debugMaxSize / width, debugMaxSize / height, 1)
+      const debugWidth = Math.round(width * scale)
+      const debugHeight = Math.round(height * scale)
+      
+      // Scale crop coordinates to match debug image size
+      const scaledCrop = {
+        x1: Math.round(crop.x1 * scale),
+        y1: Math.round(crop.y1 * scale),
+        width: Math.round(boxWidth(crop) * scale),
+        height: Math.round(boxHeight(crop) * scale),
+      }
+      
+      // Create SVG with scaled dimensions
       const svgOverlay = `
-        <svg width="${width}" height="${height}">
+        <svg width="${debugWidth}" height="${debugHeight}">
           <rect 
-            x="${Math.round(crop.x1)}" 
-            y="${Math.round(crop.y1)}" 
-            width="${Math.round(boxWidth(crop))}" 
-            height="${Math.round(boxHeight(crop))}" 
+            x="${scaledCrop.x1}" 
+            y="${scaledCrop.y1}" 
+            width="${scaledCrop.width}" 
+            height="${scaledCrop.height}" 
             fill="none" 
             stroke="red" 
-            stroke-width="6"
+            stroke-width="4"
           />
         </svg>
       `
       
+      // Resize image first, then composite
       debugBuffer = await sharp(imageBuffer)
+        .resize(debugWidth, debugHeight, { fit: 'fill' })
         .composite([
           {
             input: Buffer.from(svgOverlay),
@@ -161,7 +176,6 @@ export async function editPhoto(
             left: 0,
           },
         ])
-        .resize(1200, 1200, { fit: 'inside', withoutEnlargement: true })
         .jpeg({ quality: 92 })
         .toBuffer()
     }
