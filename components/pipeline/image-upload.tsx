@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useState } from 'react'
+import { useCallback, useState, useRef } from 'react'
 import { usePipelineStore } from '@/lib/store'
 import { Button } from '@/components/ui/button'
 import { UploadIcon, XIcon, ImageIcon } from 'lucide-react'
@@ -10,15 +10,14 @@ export function ImageUpload() {
   const { sessionId, uploadedImages, addUploadedImages, clearUploadedImages, setSessionId } = usePipelineStore()
   const [isDragging, setIsDragging] = useState(false)
   const [isUploading, setIsUploading] = useState(false)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const addMoreInputRef = useRef<HTMLInputElement>(null)
 
   const handleFiles = useCallback(
     async (files: FileList | File[]) => {
-      console.log('[v0] handleFiles called with', files.length, 'files')
       const imageFiles = Array.from(files).filter((file) =>
         file.type.startsWith('image/')
       )
-
-      console.log('[v0] Filtered to', imageFiles.length, 'image files')
 
       if (imageFiles.length === 0) return
 
@@ -31,7 +30,6 @@ export function ImageUpload() {
           currentSessionId = `session_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`
           setSessionId(currentSessionId)
         }
-        console.log('[v0] Using session ID:', currentSessionId)
 
         const formData = new FormData()
         formData.append('sessionId', currentSessionId)
@@ -39,23 +37,23 @@ export function ImageUpload() {
           formData.append('files', file)
         })
 
-        console.log('[v0] Sending upload request...')
         const response = await fetch('/api/images/upload', {
           method: 'POST',
           body: formData,
         })
 
         const result = await response.json()
-        console.log('[v0] Upload response:', response.status, result)
 
         if (response.ok && result.images) {
-          console.log('[v0] Adding uploaded images to store:', result.images.length)
           addUploadedImages(result.images)
         }
       } catch (error) {
-        console.error('[v0] Upload failed:', error)
+        console.error('Upload failed:', error)
       } finally {
         setIsUploading(false)
+        // Reset file inputs so the same file can be selected again
+        if (fileInputRef.current) fileInputRef.current.value = ''
+        if (addMoreInputRef.current) addMoreInputRef.current.value = ''
       }
     },
     [sessionId, addUploadedImages, setSessionId]
@@ -82,14 +80,20 @@ export function ImageUpload() {
 
   const handleInputChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
-      console.log('[v0] Input change event fired')
-      console.log('[v0] Files from input:', e.target.files?.length)
       if (e.target.files && e.target.files.length > 0) {
         handleFiles(e.target.files)
       }
     },
     [handleFiles]
   )
+
+  const handleClick = useCallback(() => {
+    fileInputRef.current?.click()
+  }, [])
+
+  const handleAddMoreClick = useCallback(() => {
+    addMoreInputRef.current?.click()
+  }, [])
 
   if (uploadedImages.length > 0) {
     return (
@@ -111,33 +115,31 @@ export function ImageUpload() {
             <span className="sr-only">Clear images</span>
           </Button>
         </div>
-        <label className="mt-2 block">
-          <input
-            type="file"
-            multiple
-            accept="image/*"
-            className="hidden"
-            onChange={handleInputChange}
-            disabled={isUploading}
-          />
-          <Button
-            variant="outline"
-            size="sm"
-            className="w-full"
-            disabled={isUploading}
-            asChild
-          >
-            <span className="cursor-pointer">
-              {isUploading ? 'Uploading...' : 'Add more images'}
-            </span>
-          </Button>
-        </label>
+        <input
+          ref={addMoreInputRef}
+          type="file"
+          multiple
+          accept="image/*"
+          className="hidden"
+          onChange={handleInputChange}
+          disabled={isUploading}
+        />
+        <Button
+          variant="outline"
+          size="sm"
+          className="mt-2 w-full"
+          disabled={isUploading}
+          onClick={handleAddMoreClick}
+        >
+          {isUploading ? 'Uploading...' : 'Add more images'}
+        </Button>
       </div>
     )
   }
 
   return (
-    <label
+    <div
+      onClick={handleClick}
       onDrop={handleDrop}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
@@ -150,6 +152,7 @@ export function ImageUpload() {
       )}
     >
       <input
+        ref={fileInputRef}
         type="file"
         multiple
         accept="image/*"
@@ -162,6 +165,6 @@ export function ImageUpload() {
         {isUploading ? 'Uploading...' : 'Drop images here'}
       </p>
       <p className="mt-1 text-xs text-muted-foreground">or click to browse</p>
-    </label>
+    </div>
   )
 }
