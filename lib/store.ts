@@ -10,7 +10,8 @@ function generateSessionId(): string {
 const initialState: PipelineState = {
   status: 'setup',
   sessionId: null,
-  prompt: '',
+  promptFile: null,
+  promptContent: '',
   uploadedImages: [],
   filteredImages: [],
   editedImages: [],
@@ -50,19 +51,34 @@ export const usePipelineStore = create<PipelineState & PipelineActions>((set, ge
     set({ sessionId: id })
   },
 
-  setPrompt: (prompt: string) => {
-    const { uploadedImages, status } = get()
+  setPromptFile: async (file: File) => {
+    const { uploadedImages } = get()
+    const hasImages = uploadedImages.length > 0
+    
+    // Read the file content
+    const content = await file.text()
+    
+    set({
+      promptFile: file,
+      promptContent: content,
+      status: calculateStatus(hasImages, content.trim().length > 0, 'setup'),
+    })
+  },
+
+  clearPromptFile: () => {
+    const { uploadedImages } = get()
     const hasImages = uploadedImages.length > 0
     set({
-      prompt,
-      status: calculateStatus(hasImages, prompt.trim().length > 0, 'setup'),
+      promptFile: null,
+      promptContent: '',
+      status: calculateStatus(hasImages, false, 'setup'),
     })
   },
 
   addUploadedImages: (images: ImageFile[]) => {
-    const { uploadedImages, prompt, sessionId } = get()
+    const { uploadedImages, promptContent, sessionId } = get()
     const newImages = [...uploadedImages, ...images]
-    const hasPrompt = prompt.trim().length > 0
+    const hasPrompt = promptContent.trim().length > 0
     
     // Generate session ID if not already set
     const newSessionId = sessionId || generateSessionId()
@@ -80,7 +96,7 @@ export const usePipelineStore = create<PipelineState & PipelineActions>((set, ge
   },
 
   clearUploadedImages: () => {
-    const { prompt } = get()
+    const { promptContent } = get()
     set({
       uploadedImages: [],
       filteredImages: [],
@@ -88,7 +104,7 @@ export const usePipelineStore = create<PipelineState & PipelineActions>((set, ge
       debugImages: [],
       selectedImage: null,
       sessionId: generateSessionId(),
-      status: calculateStatus(false, prompt.trim().length > 0, 'setup'),
+      status: calculateStatus(false, promptContent.trim().length > 0, 'setup'),
       summary: initialState.summary,
     })
   },
@@ -120,8 +136,8 @@ export const usePipelineStore = create<PipelineState & PipelineActions>((set, ge
   },
 
   runPipeline: async () => {
-    const { sessionId, prompt, uploadedImages } = get()
-    if (!sessionId || !prompt || uploadedImages.length === 0) return
+    const { sessionId, promptContent, uploadedImages } = get()
+    if (!sessionId || !promptContent || uploadedImages.length === 0) return
 
     set({ status: 'running', logs: [], errorMessage: null })
 
@@ -129,7 +145,7 @@ export const usePipelineStore = create<PipelineState & PipelineActions>((set, ge
       const response = await fetch('/api/pipeline/run', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sessionId, prompt }),
+        body: JSON.stringify({ sessionId, prompt: promptContent }),
       })
 
       const result = await response.json()

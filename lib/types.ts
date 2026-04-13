@@ -14,7 +14,8 @@ export type TabType = 'selected' | 'filtered' | 'edited'
 export interface PipelineState {
   status: PipelineStatus
   sessionId: string | null
-  prompt: string
+  promptFile: File | null
+  promptContent: string
   uploadedImages: ImageFile[]
   filteredImages: ImageFile[]
   editedImages: ImageFile[]
@@ -36,7 +37,8 @@ export interface PipelineState {
 
 export interface PipelineActions {
   setSessionId: (id: string) => void
-  setPrompt: (prompt: string) => void
+  setPromptFile: (file: File) => void
+  clearPromptFile: () => void
   addUploadedImages: (images: ImageFile[]) => void
   clearUploadedImages: () => void
   setCurrentTab: (tab: TabType) => void

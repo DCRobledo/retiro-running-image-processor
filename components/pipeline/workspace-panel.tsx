@@ -1,10 +1,10 @@
 'use client'
 
+import { useRef } from 'react'
 import { usePipelineStore } from '@/lib/store'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
-import { Textarea } from '@/components/ui/textarea'
-import { PlayIcon, RefreshCwIcon, DownloadIcon } from 'lucide-react'
+import { PlayIcon, RefreshCwIcon, DownloadIcon, FileTextIcon, XIcon } from 'lucide-react'
 import { LogsViewer } from './logs-viewer'
 import { ImageUpload } from './image-upload'
 import { cn } from '@/lib/utils'
@@ -27,13 +27,27 @@ export function WorkspacePanel() {
   const {
     status,
     sessionId,
-    prompt,
+    promptFile,
     summary,
     editedImages,
-    setPrompt,
+    setPromptFile,
+    clearPromptFile,
     runPipeline,
     refreshPreviews,
   } = usePipelineStore()
+
+  const fileInputRef = useRef<HTMLInputElement>(null)
+
+  const handlePromptFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (file) {
+      setPromptFile(file)
+    }
+  }
+
+  const handleChoosePromptFile = () => {
+    fileInputRef.current?.click()
+  }
 
   const config = statusConfig[status]
   const canRun = status === 'ready' || status === 'success'
@@ -61,15 +75,43 @@ export function WorkspacePanel() {
       <div className="p-4">
         <h3 className="text-sm font-semibold text-foreground">Selection Prompt</h3>
         <p className="mt-1 text-xs text-muted-foreground">
-          Describe what makes a good photo for selection
+          Upload a text file with selection criteria
         </p>
-        <Textarea
-          className="mt-3 min-h-[100px] resize-none text-sm"
-          placeholder="e.g., Select photos with clear faces, good composition, and vibrant colors. Prefer action shots of runners..."
-          value={prompt}
-          onChange={(e) => setPrompt(e.target.value)}
+        
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".txt,.md"
+          className="hidden"
+          onChange={handlePromptFileChange}
           disabled={isRunning}
         />
+        
+        {promptFile ? (
+          <div className="mt-3 flex items-center gap-2 rounded-md border border-border bg-muted/50 p-2">
+            <FileTextIcon className="h-4 w-4 text-muted-foreground" />
+            <span className="flex-1 truncate text-sm text-foreground">{promptFile.name}</span>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-6 w-6"
+              onClick={clearPromptFile}
+              disabled={isRunning}
+            >
+              <XIcon className="h-4 w-4" />
+            </Button>
+          </div>
+        ) : (
+          <Button
+            variant="outline"
+            className="mt-3 w-full justify-start gap-2"
+            onClick={handleChoosePromptFile}
+            disabled={isRunning}
+          >
+            <FileTextIcon className="h-4 w-4" />
+            Choose prompt file
+          </Button>
+        )}
       </div>
 
       <Separator />
