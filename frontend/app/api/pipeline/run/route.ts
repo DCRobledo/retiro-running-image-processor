@@ -1,7 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { list, put } from '@vercel/blob'
-import { filterPhotos, type ImageInput } from '@/lib/pipeline/filter-photos'
-import { editPhotos, type ImageToEdit } from '@/lib/pipeline/edit-photos'
 
 interface PipelineResult {
   success: boolean
@@ -18,7 +16,43 @@ interface PipelineResult {
   error?: string
 }
 
+interface FilterDecision {
+  filename: string
+  keep: boolean
+  promising_score: number
+  primary_reason: string
+  error?: string
+}
+
+interface FilterResponse {
+  decisions: FilterDecision[]
+  selected: number
+  rejected: number
+  errors: number
+  logs: string[]
+}
+
+interface EditedImage {
+  filename: string
+  data: string // base64 encoded
+}
+
+interface EditResponse {
+  edited: EditedImage[]
+  debug: EditedImage[]
+  errors: number
+  logs: string[]
+}
+
 const IMAGE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp', '.gif']
+
+// Get the Python backend URL
+// In production, Vercel routes /api/python/* to the Python backend
+// The backend receives requests WITHOUT the routePrefix
+function getPythonBackendUrl(): string {
+  // Use relative URL which works in both dev and prod via Vercel routing
+  return '/api/python'
+}
 
 export const maxDuration = 300 // 5 minutes for long pipelines
 
@@ -42,7 +76,7 @@ export async function POST(request: NextRequest) {
     const prefix = `${sessionId}/input/`
     const { blobs } = await list({ prefix })
     
-    const inputImages: ImageInput[] = []
+    const inputImages: { url: string; filename: string; pathname: string }[] = []
     for (const blob of blobs) {
       const ext = blob.pathname.substring(blob.pathname.lastIndexOf('.')).toLowerCase()
       if (!IMAGE_EXTENSIONS.includes(ext)) continue
@@ -65,16 +99,33 @@ export async function POST(request: NextRequest) {
       } as PipelineResult)
     }
 
-    // Step 2: Run AI-powered filtering
-    logs.push('[INFO] Starting filtering pipeline...')
+    // Step 2: Call Python backend for filtering
+    logs.push('[INFO] Starting filtering pipeline via Python backend...')
     logs.push(`[INFO] Prompt: ${prompt.substring(0, 100)}...`)
 
-    const filterResult = await filterPhotos(
-      inputImages,
-      prompt,
-      70,
-      (message) => logs.push(`[FILTER] ${message}`)
-    )
+    const pythonUrl = getPythonBackendUrl()
+    
+    const filterResponse = await fetch(`${pythonUrl}/filter`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        images: inputImages.map(img => ({ url: img.url, filename: img.filename })),
+        prompt,
+        min_score: 70,
+      }),
+    })
+
+    if (!filterResponse.ok) {
+      const errorText = await filterResponse.text()
+      throw new Error(`Filter API failed: ${filterResponse.status} - ${errorText}`)
+    }
+
+    const filterResult: FilterResponse = await filterResponse.json()
+    
+    // Add filter logs
+    for (const log of filterResult.logs) {
+      logs.push(`[FILTER] ${log}`)
+    }
 
     logs.push('[INFO] Filtering complete.')
     logs.push(`[INFO] Selected: ${filterResult.selected}, Rejected: ${filterResult.rejected}, Errors: ${filterResult.errors}`)
@@ -112,29 +163,33 @@ export async function POST(request: NextRequest) {
     }
     logs.push(`[INFO] Copied ${selectedImages.length} filtered images`)
 
-    // Step 3: Download filtered images for editing
-    logs.push('[INFO] Starting editing pipeline...')
-    
-    const imagesToEdit: ImageToEdit[] = []
-    for (const img of selectedImages) {
-      const response = await fetch(img.url)
-      const buffer = Buffer.from(await response.arrayBuffer())
-      imagesToEdit.push({
-        buffer,
-        filename: img.filename,
-      })
+    // Step 3: Call Python backend for editing
+    logs.push('[INFO] Starting editing pipeline via Python backend...')
+
+    const editResponse = await fetch(`${pythonUrl}/edit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        images: selectedImages.map(img => ({ url: img.url, filename: img.filename })),
+        create_debug: true,
+      }),
+    })
+
+    if (!editResponse.ok) {
+      const errorText = await editResponse.text()
+      throw new Error(`Edit API failed: ${editResponse.status} - ${errorText}`)
     }
 
-    // Step 4: Run image editing
-    const editResult = await editPhotos(
-      imagesToEdit,
-      true, // Create debug images
-      (message) => logs.push(`[EDIT] ${message}`)
-    )
+    const editResult: EditResponse = await editResponse.json()
+
+    // Add edit logs
+    for (const log of editResult.logs) {
+      logs.push(`[EDIT] ${log}`)
+    }
 
     logs.push('[INFO] Editing complete.')
 
-    // Step 5: Upload edited and debug images to Blob
+    // Step 4: Upload edited and debug images to Blob
     logs.push('[INFO] Uploading results to storage...')
 
     let uploadedEdited = 0
@@ -142,13 +197,15 @@ export async function POST(request: NextRequest) {
 
     for (const edited of editResult.edited) {
       const editedPath = `${sessionId}/edited/${edited.filename}`
-      await put(editedPath, edited.buffer, { access: 'public' })
+      const buffer = Buffer.from(edited.data, 'base64')
+      await put(editedPath, buffer, { access: 'public' })
       uploadedEdited++
     }
 
     for (const debug of editResult.debug) {
       const debugPath = `${sessionId}/debug/${debug.filename}`
-      await put(debugPath, debug.buffer, { access: 'public' })
+      const buffer = Buffer.from(debug.data, 'base64')
+      await put(debugPath, buffer, { access: 'public' })
       uploadedDebug++
     }
 
