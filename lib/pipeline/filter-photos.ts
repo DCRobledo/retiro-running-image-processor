@@ -43,6 +43,8 @@ async function analyzeImage(
   minScore: number = 70
 ): Promise<PhotoDecision> {
   try {
+    console.log(`[v0] Analyzing image: ${filename} with URL: ${imageUrl.substring(0, 100)}...`)
+    
     const result = await generateText({
       model: 'openai/gpt-4o-mini',
       output: Output.object({ schema: PhotoAnalysisSchema }),
@@ -62,8 +64,13 @@ async function analyzeImage(
       maxOutputTokens: 500,
     })
 
+    console.log(`[v0] generateText result:`, JSON.stringify(result, null, 2).substring(0, 500))
+    console.log(`[v0] result.object:`, result.object)
+    console.log(`[v0] result.text:`, result.text)
+
     const analysis = result.object
     if (!analysis) {
+      console.error(`[v0] No analysis object - full result:`, result)
       throw new Error('No analysis object received')
     }
 
