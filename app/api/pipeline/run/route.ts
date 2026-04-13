@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { list, put } from '@vercel/blob'
 import { filterPhotos, type ImageInput } from '@/lib/pipeline/filter-photos'
+import { editPhotos, type ImageToEdit } from '@/lib/pipeline/edit-photos'
 
 interface PipelineResult {
   success: boolean
@@ -112,55 +113,24 @@ export async function POST(request: NextRequest) {
     logs.push(`[INFO] Copied ${selectedImages.length} filtered images`)
 
     // Step 3: Download filtered images for editing
-    logs.push('[INFO] Starting editing pipeline (Python backend)...')
+    logs.push('[INFO] Starting editing pipeline...')
     
-    // Prepare images for Python backend (base64 encoded)
-    const imagesToEdit: { filename: string; image_base64: string; create_debug: boolean }[] = []
+    const imagesToEdit: ImageToEdit[] = []
     for (const img of selectedImages) {
       const response = await fetch(img.url)
       const buffer = Buffer.from(await response.arrayBuffer())
       imagesToEdit.push({
+        buffer,
         filename: img.filename,
-        image_base64: buffer.toString('base64'),
-        create_debug: true,
       })
     }
 
-    // Step 4: Call Python backend for editing
-    // In development, the backend runs at /api/python/edit
-    // In production with Services, it's routed via vercel.json
-    const backendUrl = process.env.VERCEL_URL 
-      ? `https://${process.env.VERCEL_URL}/api/python/edit`
-      : '/api/python/edit'
-    
-    logs.push(`[INFO] Calling Python backend with ${imagesToEdit.length} images...`)
-    
-    const editResponse = await fetch(backendUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ images: imagesToEdit }),
-    })
-
-    if (!editResponse.ok) {
-      const errorText = await editResponse.text()
-      throw new Error(`Python backend error: ${editResponse.status} - ${errorText}`)
-    }
-
-    const editResult = await editResponse.json() as {
-      results: Array<{
-        filename: string
-        edited_base64: string
-        debug_base64: string | null
-        success: boolean
-        error: string | null
-      }>
-      success: boolean
-      error: string | null
-    }
-
-    if (!editResult.success) {
-      throw new Error(`Python backend error: ${editResult.error}`)
-    }
+    // Step 4: Run image editing
+    const editResult = await editPhotos(
+      imagesToEdit,
+      true, // Create debug images
+      (message) => logs.push(`[EDIT] ${message}`)
+    )
 
     logs.push('[INFO] Editing complete.')
 
@@ -169,32 +139,17 @@ export async function POST(request: NextRequest) {
 
     let uploadedEdited = 0
     let uploadedDebug = 0
-    let editErrors = 0
 
-    for (const result of editResult.results) {
-      if (!result.success) {
-        logs.push(`[EDIT] [ERROR] ${result.filename}: ${result.error}`)
-        editErrors++
-        continue
-      }
-
-      logs.push(`[EDIT] [OK] ${result.filename}`)
-
-      // Upload edited image
-      const editedBuffer = Buffer.from(result.edited_base64, 'base64')
-      const editedFilename = result.filename.replace(/\.[^.]+$/, '_edited.jpg')
-      const editedPath = `${sessionId}/edited/${editedFilename}`
-      await put(editedPath, editedBuffer, { access: 'public' })
+    for (const edited of editResult.edited) {
+      const editedPath = `${sessionId}/edited/${edited.filename}`
+      await put(editedPath, edited.buffer, { access: 'public' })
       uploadedEdited++
+    }
 
-      // Upload debug image if present
-      if (result.debug_base64) {
-        const debugBuffer = Buffer.from(result.debug_base64, 'base64')
-        const debugFilename = result.filename.replace(/\.[^.]+$/, '_debug.jpg')
-        const debugPath = `${sessionId}/debug/${debugFilename}`
-        await put(debugPath, debugBuffer, { access: 'public' })
-        uploadedDebug++
-      }
+    for (const debug of editResult.debug) {
+      const debugPath = `${sessionId}/debug/${debug.filename}`
+      await put(debugPath, debug.buffer, { access: 'public' })
+      uploadedDebug++
     }
 
     logs.push(`[INFO] Uploaded ${uploadedEdited} edited, ${uploadedDebug} debug images`)
@@ -207,7 +162,7 @@ export async function POST(request: NextRequest) {
       debug: uploadedDebug,
       selected: filterResult.selected,
       rejected: filterResult.rejected,
-      errors: filterResult.errors + editErrors,
+      errors: filterResult.errors + editResult.errors,
     }
 
     return NextResponse.json({
