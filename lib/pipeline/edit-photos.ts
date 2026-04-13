@@ -1,5 +1,5 @@
 import sharp from 'sharp'
-import * as tf from '@tensorflow/tfjs-node'
+import * as tf from '@tensorflow/tfjs'
 import * as cocoSsd from '@tensorflow-models/coco-ssd'
 import * as blazeface from '@tensorflow-models/blazeface'
 
@@ -83,8 +83,16 @@ async function getBlazeFaceModel(): Promise<blazeface.BlazeFaceModel> {
   return blazeFacePromise
 }
 
-async function imageBufferToTensor(imageBuffer: Buffer): Promise<tf.Tensor3D> {
-  const tensor = tf.node.decodeImage(imageBuffer, 3) as tf.Tensor3D
+async function imageBufferToTensor(imageBuffer: Buffer, width: number, height: number): Promise<tf.Tensor3D> {
+  // Use sharp to decode the image to raw RGB pixels
+  const { data } = await sharp(imageBuffer)
+    .resize(width, height, { fit: 'fill' })
+    .removeAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true })
+  
+  // Create tensor from raw pixel data [height, width, 3]
+  const tensor = tf.tensor3d(new Uint8Array(data), [height, width, 3], 'int32')
   return tensor
 }
 
@@ -139,7 +147,7 @@ function filterMainGroupPeople(people: Box[], width: number, height: number): Bo
 
 async function detectPeople(imageBuffer: Buffer, width: number, height: number): Promise<Box[]> {
   const model = await getCocoModel()
-  const imageTensor = await imageBufferToTensor(imageBuffer)
+  const imageTensor = await imageBufferToTensor(imageBuffer, width, height)
 
   try {
     const predictions = await model.detect(imageTensor)
@@ -260,7 +268,7 @@ function filterFaces(faces: Box[], people: Box[], width: number, height: number)
 
 async function detectFaces(imageBuffer: Buffer, people: Box[], width: number, height: number): Promise<Box[]> {
   const model = await getBlazeFaceModel()
-  const imageTensor = await imageBufferToTensor(imageBuffer)
+  const imageTensor = await imageBufferToTensor(imageBuffer, width, height)
 
   try {
     const predictions = await model.estimateFaces(imageTensor, false)
