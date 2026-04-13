@@ -13,9 +13,12 @@ export function ImageUpload() {
 
   const handleFiles = useCallback(
     async (files: FileList | File[]) => {
+      console.log('[v0] handleFiles called with', files.length, 'files')
       const imageFiles = Array.from(files).filter((file) =>
         file.type.startsWith('image/')
       )
+
+      console.log('[v0] Filtered to', imageFiles.length, 'image files')
 
       if (imageFiles.length === 0) return
 
@@ -28,6 +31,7 @@ export function ImageUpload() {
           currentSessionId = `session_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`
           setSessionId(currentSessionId)
         }
+        console.log('[v0] Using session ID:', currentSessionId)
 
         const formData = new FormData()
         formData.append('sessionId', currentSessionId)
@@ -35,18 +39,21 @@ export function ImageUpload() {
           formData.append('files', file)
         })
 
+        console.log('[v0] Sending upload request...')
         const response = await fetch('/api/images/upload', {
           method: 'POST',
           body: formData,
         })
 
         const result = await response.json()
+        console.log('[v0] Upload response:', response.status, result)
 
         if (response.ok && result.images) {
+          console.log('[v0] Adding uploaded images to store:', result.images.length)
           addUploadedImages(result.images)
         }
       } catch (error) {
-        console.error('Upload failed:', error)
+        console.error('[v0] Upload failed:', error)
       } finally {
         setIsUploading(false)
       }
@@ -75,7 +82,9 @@ export function ImageUpload() {
 
   const handleInputChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
-      if (e.target.files) {
+      console.log('[v0] Input change event fired')
+      console.log('[v0] Files from input:', e.target.files?.length)
+      if (e.target.files && e.target.files.length > 0) {
         handleFiles(e.target.files)
       }
     },
