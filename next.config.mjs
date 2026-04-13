@@ -6,6 +6,11 @@ const nextConfig = {
   images: {
     unoptimized: true,
   },
+  serverExternalPackages: [
+    '@tensorflow/tfjs',
+    '@tensorflow-models/coco-ssd',
+    '@tensorflow-models/blazeface',
+  ],
 }
 
 export default nextConfig
