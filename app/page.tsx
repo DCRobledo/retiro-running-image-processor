@@ -1,16 +1,17 @@
+'use client'
+
+import { Sidebar } from '@/components/pipeline/sidebar'
+import { ImageList } from '@/components/pipeline/image-list'
+import { ImagePreview } from '@/components/pipeline/image-preview'
+import { WorkspacePanel } from '@/components/pipeline/workspace-panel'
+
 export default function Home() {
   return (
-    <div className="flex min-h-screen items-center justify-center font-sans">
-      <main className="flex w-full max-w-3xl flex-col items-center gap-8 px-6 py-16 text-center sm:items-start sm:text-left">
-        <div className="flex flex-col gap-4">
-          <h1 className="text-4xl font-bold tracking-tight">
-            RR Image Processing Tool
-          </h1>
-          <p className="max-w-md text-lg text-muted-foreground">
-            To get started, send a prompt or modify this page directly.
-          </p>
-        </div>
-      </main>
+    <div className="flex h-screen w-full overflow-hidden bg-background">
+      <Sidebar />
+      <ImageList />
+      <ImagePreview />
+      <WorkspacePanel />
     </div>
-  );
+  )
 }
