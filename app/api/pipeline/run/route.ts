@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { list, put } from '@vercel/blob'
-import { filterPhotos, type ImageInput } from '@/lib/pipeline/filter-photos'
-import { editPhotos, type ImageToEdit } from '@/lib/pipeline/edit-photos'
+import { spawn, ChildProcess } from 'child_process'
+import { list, get, put } from '@vercel/blob'
+import path from 'path'
+import fs from 'fs/promises'
+import os from 'os'
 
 interface PipelineResult {
   success: boolean
@@ -20,15 +22,139 @@ interface PipelineResult {
 
 const IMAGE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp', '.gif']
 
-export const maxDuration = 300 // 5 minutes for processing
+function runPythonScript(
+  scriptPath: string,
+  args: string[],
+  env: Record<string, string | undefined>,
+  cwd: string
+): Promise<{ stdout: string; stderr: string; exitCode: number }> {
+  return new Promise((resolve) => {
+    const proc: ChildProcess = spawn('uv', ['run', scriptPath, ...args], {
+      env: { ...process.env, ...env },
+      cwd,
+    })
+
+    let stdout = ''
+    let stderr = ''
+
+    proc.stdout?.on('data', (data: Buffer) => {
+      stdout += data.toString()
+    })
+
+    proc.stderr?.on('data', (data: Buffer) => {
+      stderr += data.toString()
+    })
+
+    proc.on('close', (code: number | null) => {
+      resolve({ stdout, stderr, exitCode: code ?? 1 })
+    })
+
+    proc.on('error', (err: Error) => {
+      stderr += err.message
+      resolve({ stdout, stderr, exitCode: 1 })
+    })
+  })
+}
+
+function parseSummaryFromLogs(logs: string[]): { selected: number; rejected: number; errors: number } {
+  let selected = 0
+  let rejected = 0
+  let errors = 0
+
+  for (const line of logs) {
+    const selectedMatch = line.match(/Selected:\s*(\d+)/i)
+    if (selectedMatch) {
+      selected = parseInt(selectedMatch[1], 10)
+    }
+    const rejectedMatch = line.match(/Rejected:\s*(\d+)/i)
+    if (rejectedMatch) {
+      rejected = parseInt(rejectedMatch[1], 10)
+    }
+    const erroredMatch = line.match(/Errored:\s*(\d+)/i)
+    if (erroredMatch) {
+      errors = parseInt(erroredMatch[1], 10)
+    }
+  }
+
+  return { selected, rejected, errors }
+}
+
+async function countFilesInFolder(folderPath: string): Promise<number> {
+  try {
+    const files = await fs.readdir(folderPath)
+    return files.filter((f) =>
+      IMAGE_EXTENSIONS.some((ext) => f.toLowerCase().endsWith(ext))
+    ).length
+  } catch {
+    return 0
+  }
+}
+
+async function ensureDir(dir: string) {
+  try {
+    await fs.access(dir)
+  } catch {
+    await fs.mkdir(dir, { recursive: true })
+  }
+}
+
+async function downloadBlobsToFolder(sessionId: string, folder: string, localDir: string): Promise<number> {
+  await ensureDir(localDir)
+  
+  const prefix = `${sessionId}/${folder}/`
+  const { blobs } = await list({ prefix })
+  
+  let count = 0
+  for (const blob of blobs) {
+    const ext = blob.pathname.substring(blob.pathname.lastIndexOf('.')).toLowerCase()
+    if (!IMAGE_EXTENSIONS.includes(ext)) continue
+    
+    const result = await get(blob.pathname, { access: 'private' })
+    if (result && result.statusCode !== 304) {
+      const arrayBuffer = await new Response(result.stream).arrayBuffer()
+      const buffer = Buffer.from(arrayBuffer)
+      const fileName = blob.pathname.split('/').pop() || 'image'
+      await fs.writeFile(path.join(localDir, fileName), buffer)
+      count++
+    }
+  }
+  
+  return count
+}
+
+async function uploadFolderToBlob(localDir: string, sessionId: string, folder: string): Promise<number> {
+  try {
+    const files = await fs.readdir(localDir)
+    let count = 0
+    
+    for (const file of files) {
+      const ext = path.extname(file).toLowerCase()
+      if (!IMAGE_EXTENSIONS.includes(ext)) continue
+      
+      const filePath = path.join(localDir, file)
+      const fileBuffer = await fs.readFile(filePath)
+      const pathname = `${sessionId}/${folder}/${file}`
+      
+      await put(pathname, fileBuffer, { access: 'private' })
+      count++
+    }
+    
+    return count
+  } catch {
+    return 0
+  }
+}
+
+async function cleanupTempDir(dir: string) {
+  try {
+    await fs.rm(dir, { recursive: true, force: true })
+  } catch {
+    // Ignore cleanup errors
+  }
+}
 
 export async function POST(request: NextRequest) {
-  const logs: string[] = []
-  
-  const log = (message: string) => {
-    logs.push(message)
-    console.log(message)
-  }
+  const tempDir = path.join(os.tmpdir(), `pipeline_${Date.now()}`)
   
   try {
     const body = await request.json()
@@ -41,27 +167,30 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    log('[INFO] Starting pipeline...')
-    log(`[INFO] Session: ${sessionId}`)
-    log(`[INFO] Prompt: ${prompt.substring(0, 100)}...`)
+    const logs: string[] = []
+    const scriptsDir = path.join(process.cwd(), 'scripts')
 
-    // Step 1: Get input images from Blob storage
-    log('[INFO] Fetching input images from storage...')
-    const prefix = `${sessionId}/input/`
-    const { blobs } = await list({ prefix })
-    
-    const inputImages: ImageInput[] = blobs
-      .filter((blob) => {
-        const ext = blob.pathname.substring(blob.pathname.lastIndexOf('.')).toLowerCase()
-        return IMAGE_EXTENSIONS.includes(ext)
-      })
-      .map((blob) => ({
-        url: blob.url,
-        filename: blob.pathname.split('/').pop() || 'image.jpg',
-        pathname: blob.pathname,
-      }))
+    // Define local folder paths in temp directory
+    const inputFolder = path.join(tempDir, 'input')
+    const filteredFolder = path.join(tempDir, 'filtered')
+    const editedFolder = path.join(tempDir, 'edited')
+    const debugFolder = path.join(tempDir, 'debug')
+    const reportFile = path.join(tempDir, 'filter_report.csv')
+    const promptFile = path.join(tempDir, 'prompt.txt')
 
-    if (inputImages.length === 0) {
+    // Create temp directories
+    await ensureDir(inputFolder)
+    await ensureDir(filteredFolder)
+    await ensureDir(editedFolder)
+    await ensureDir(debugFolder)
+
+    // Download input images from Blob to local temp
+    logs.push('[INFO] Downloading input images from storage...')
+    const inputCount = await downloadBlobsToFolder(sessionId, 'input', inputFolder)
+    logs.push(`[INFO] Downloaded ${inputCount} images`)
+
+    if (inputCount === 0) {
+      await cleanupTempDir(tempDir)
       return NextResponse.json({
         success: false,
         logs: ['[ERROR] No images found in input folder'],
@@ -69,93 +198,126 @@ export async function POST(request: NextRequest) {
       } as PipelineResult)
     }
 
-    log(`[INFO] Found ${inputImages.length} input images`)
+    // Write prompt to file
+    await fs.writeFile(promptFile, prompt, 'utf-8')
 
-    // Step 2: Filter photos using AI
-    log('[INFO] Starting AI-powered filtering...')
-    
-    const filterResult = await filterPhotos(
-      inputImages,
-      prompt,
-      70, // minScore
-      (message) => log(`[FILTER] ${message}`)
+    const env = {
+      OPENAI_API_KEY: process.env.OPENAI_API_KEY,
+    }
+
+    // Step 1: Run filter_photos.py
+    logs.push('[INFO] Starting filtering pipeline...')
+    logs.push(`[INFO] Prompt: ${prompt.substring(0, 100)}...`)
+
+    const filterResult = await runPythonScript(
+      path.join(scriptsDir, 'filter_photos.py'),
+      [
+        '--source', inputFolder,
+        '--target', filteredFolder,
+        '--report', reportFile,
+        '--prompt-file', promptFile,
+      ],
+      env,
+      scriptsDir
     )
 
-    log(`[INFO] Filtering complete: ${filterResult.selected} selected, ${filterResult.rejected} rejected, ${filterResult.errors} errors`)
+    if (filterResult.stdout) {
+      filterResult.stdout.split('\n').filter(Boolean).forEach((line) => {
+        logs.push(`[FILTER] ${line}`)
+      })
+    }
 
-    // Get the images that passed the filter
-    const selectedImages = filterResult.decisions
-      .filter((d) => d.keep && !d.error)
-      .map((d) => inputImages.find((img) => img.filename === d.filename))
-      .filter((img): img is ImageInput => img !== undefined)
+    if (filterResult.stderr) {
+      filterResult.stderr.split('\n').filter(Boolean).forEach((line) => {
+        if (!line.includes('DeprecationWarning') && !line.includes('FutureWarning')) {
+          logs.push(`[FILTER WARN] ${line}`)
+        }
+      })
+    }
 
-    if (selectedImages.length === 0) {
-      log('[WARN] No images passed the filter')
+    if (filterResult.exitCode !== 0) {
+      logs.push(`[ERROR] Filter script failed with exit code ${filterResult.exitCode}`)
+      await cleanupTempDir(tempDir)
       return NextResponse.json({
-        success: true,
+        success: false,
         logs,
-        summary: {
-          input: inputImages.length,
-          filtered: 0,
-          edited: 0,
-          debug: 0,
-          selected: 0,
-          rejected: filterResult.rejected,
-          errors: filterResult.errors,
-        },
+        error: 'Filter pipeline failed',
       } as PipelineResult)
     }
 
-    // Upload filtered images to blob (copy from input)
-    log('[INFO] Saving filtered images...')
-    for (const img of selectedImages) {
-      const response = await fetch(img.url)
-      const buffer = Buffer.from(await response.arrayBuffer())
-      await put(`${sessionId}/filtered/${img.filename}`, buffer, { access: 'public' })
-    }
-    log(`[INFO] Saved ${selectedImages.length} filtered images`)
+    logs.push('[INFO] Filtering complete.')
 
-    // Step 3: Download and edit the filtered images
-    log('[INFO] Starting image editing...')
-    
-    const imagesToEdit: ImageToEdit[] = []
-    for (const img of selectedImages) {
-      const response = await fetch(img.url)
-      const buffer = Buffer.from(await response.arrayBuffer())
-      imagesToEdit.push({ buffer, filename: img.filename })
-    }
+    // Count filtered images
+    const filteredCount = await countFilesInFolder(filteredFolder)
+    logs.push(`[INFO] ${filteredCount} images passed filter`)
 
-    const editResult = await editPhotos(
-      imagesToEdit,
-      true, // createDebug
-      (message) => log(`[EDIT] ${message}`)
+    // Step 2: Run edit_photos.py
+    logs.push('[INFO] Starting editing pipeline...')
+
+    const editResult = await runPythonScript(
+      path.join(scriptsDir, 'edit_photos.py'),
+      [
+        '--input', filteredFolder,
+        '--output', editedFolder,
+        '--debug-output', debugFolder,
+      ],
+      env,
+      scriptsDir
     )
 
-    log(`[INFO] Editing complete: ${editResult.edited.length} edited, ${editResult.errors} errors`)
-
-    // Step 4: Upload edited and debug images to Blob
-    log('[INFO] Uploading results to storage...')
-    
-    for (const item of editResult.edited) {
-      await put(`${sessionId}/edited/${item.filename}`, item.buffer, { access: 'public' })
-    }
-    
-    for (const item of editResult.debug) {
-      await put(`${sessionId}/debug/${item.filename}`, item.buffer, { access: 'public' })
+    if (editResult.stdout) {
+      editResult.stdout.split('\n').filter(Boolean).forEach((line) => {
+        logs.push(`[EDIT] ${line}`)
+      })
     }
 
-    log(`[INFO] Uploaded ${editResult.edited.length} edited and ${editResult.debug.length} debug images`)
-    log('[SUCCESS] Pipeline completed successfully!')
+    if (editResult.stderr) {
+      editResult.stderr.split('\n').filter(Boolean).forEach((line) => {
+        if (!line.includes('DeprecationWarning') && !line.includes('FutureWarning')) {
+          logs.push(`[EDIT WARN] ${line}`)
+        }
+      })
+    }
+
+    if (editResult.exitCode !== 0) {
+      logs.push(`[ERROR] Edit script failed with exit code ${editResult.exitCode}`)
+      await cleanupTempDir(tempDir)
+      return NextResponse.json({
+        success: false,
+        logs,
+        error: 'Edit pipeline failed',
+      } as PipelineResult)
+    }
+
+    logs.push('[INFO] Editing complete.')
+
+    // Upload results back to Blob
+    logs.push('[INFO] Uploading results to storage...')
+    
+    const [uploadedFiltered, uploadedEdited, uploadedDebug] = await Promise.all([
+      uploadFolderToBlob(filteredFolder, sessionId, 'filtered'),
+      uploadFolderToBlob(editedFolder, sessionId, 'edited'),
+      uploadFolderToBlob(debugFolder, sessionId, 'debug'),
+    ])
+
+    logs.push(`[INFO] Uploaded ${uploadedFiltered} filtered, ${uploadedEdited} edited, ${uploadedDebug} debug images`)
+    logs.push('[SUCCESS] Pipeline completed successfully!')
+
+    // Parse summary from filter script output
+    const parsedSummary = parseSummaryFromLogs(logs)
 
     const summary = {
-      input: inputImages.length,
-      filtered: selectedImages.length,
-      edited: editResult.edited.length,
-      debug: editResult.debug.length,
-      selected: filterResult.selected,
-      rejected: filterResult.rejected,
-      errors: filterResult.errors + editResult.errors,
+      input: inputCount,
+      filtered: filteredCount,
+      edited: uploadedEdited,
+      debug: uploadedDebug,
+      selected: parsedSummary.selected || filteredCount,
+      rejected: parsedSummary.rejected || (inputCount - filteredCount),
+      errors: parsedSummary.errors,
     }
+
+    // Cleanup temp directory
+    await cleanupTempDir(tempDir)
 
     return NextResponse.json({
       success: true,
@@ -163,12 +325,12 @@ export async function POST(request: NextRequest) {
       summary,
     } as PipelineResult)
   } catch (error) {
-    log(`[ERROR] Pipeline failed: ${error instanceof Error ? error.message : 'Unknown error'}`)
+    await cleanupTempDir(tempDir)
     return NextResponse.json(
       {
         success: false,
         error: error instanceof Error ? error.message : 'Pipeline execution failed',
-        logs,
+        logs: ['[ERROR] Pipeline failed to execute'],
       } as PipelineResult,
       { status: 500 }
     )
