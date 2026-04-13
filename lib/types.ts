@@ -13,9 +13,9 @@ export type TabType = 'selected' | 'filtered' | 'edited'
 
 export interface PipelineState {
   status: PipelineStatus
-  workingFolder: string | null
-  promptFile: string | null
-  selectedImages: ImageFile[]
+  sessionId: string | null
+  prompt: string
+  uploadedImages: ImageFile[]
   filteredImages: ImageFile[]
   editedImages: ImageFile[]
   debugImages: ImageFile[]
@@ -35,8 +35,10 @@ export interface PipelineState {
 }
 
 export interface PipelineActions {
-  setWorkingFolder: (folder: string) => void
-  setPromptFile: (file: string) => void
+  setSessionId: (id: string) => void
+  setPrompt: (prompt: string) => void
+  addUploadedImages: (images: ImageFile[]) => void
+  clearUploadedImages: () => void
   setCurrentTab: (tab: TabType) => void
   setSelectedImage: (image: ImageFile | null) => void
   runPipeline: () => Promise<void>

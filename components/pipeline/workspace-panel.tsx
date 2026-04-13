@@ -3,17 +3,19 @@
 import { usePipelineStore } from '@/lib/store'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
-import { FolderIcon, FileTextIcon, PlayIcon, RefreshCwIcon } from 'lucide-react'
+import { Textarea } from '@/components/ui/textarea'
+import { PlayIcon, RefreshCwIcon, DownloadIcon } from 'lucide-react'
 import { LogsViewer } from './logs-viewer'
+import { ImageUpload } from './image-upload'
 import { cn } from '@/lib/utils'
 
 const statusConfig = {
-  setup: { label: 'SETUP', message: 'Select a folder to begin', color: 'text-muted-foreground', bg: 'bg-muted' },
+  setup: { label: 'SETUP', message: 'Upload images to begin', color: 'text-muted-foreground', bg: 'bg-muted' },
   'prompt-required': {
     label: 'PROMPT REQUIRED',
-    message: 'Select a prompt file',
-    color: 'text-muted-foreground',
-    bg: 'bg-muted',
+    message: 'Enter a selection prompt',
+    color: 'text-amber-600',
+    bg: 'bg-amber-50',
   },
   ready: { label: 'READY', message: 'Everything is ready', color: 'text-[#00786f]', bg: 'bg-[#f0fdfa]' },
   running: { label: 'RUNNING', message: 'Processing images...', color: 'text-[#00786f]', bg: 'bg-[#f0fdfa]' },
@@ -24,74 +26,50 @@ const statusConfig = {
 export function WorkspacePanel() {
   const {
     status,
-    workingFolder,
-    promptFile,
+    sessionId,
+    prompt,
     summary,
-    setWorkingFolder,
-    setPromptFile,
+    editedImages,
+    setPrompt,
     runPipeline,
     refreshPreviews,
-    setCurrentTab,
   } = usePipelineStore()
 
   const config = statusConfig[status]
   const canRun = status === 'ready' || status === 'success'
   const isRunning = status === 'running'
+  const canDownload = status === 'success' && editedImages.length > 0
 
-  const handleChooseFolder = () => {
-    // In a real desktop app, this would open a native file picker
-    // For web demo, we'll use a mock path
-    const mockPath = '/Users/retiro/Photos/Marathon20'
-    setWorkingFolder(mockPath)
+  const handleDownload = () => {
+    if (!sessionId) return
+    window.open(`/api/images/download?sessionId=${sessionId}&folder=edited`, '_blank')
   }
-
-  const handleChoosePrompt = () => {
-    // In a real desktop app, this would open a native file picker
-    const mockPrompt = 'selection_prompt.txt'
-    setPromptFile(mockPrompt)
-  }
-
-  const quickAccessFolders = [
-    { id: 'input', label: 'Input', tab: 'selected' as const },
-    { id: 'filtered', label: 'Filtered', tab: 'filtered' as const },
-    { id: 'edited', label: 'Edited', tab: 'edited' as const },
-    { id: 'debug', label: 'Debug', tab: null },
-  ]
 
   return (
     <aside className="flex h-full w-[280px] flex-col border-l border-border bg-card">
-      {/* Workspace Section */}
+      {/* Upload Section */}
       <div className="p-4">
-        <h3 className="text-sm font-semibold text-foreground">Workspace</h3>
-
-        <div className="mt-4">
-          <p className="text-xs text-muted-foreground">Working folder</p>
-          <div className="mt-1.5 flex items-center gap-2 rounded-md border border-border bg-background px-3 py-2">
-            <FolderIcon className="h-4 w-4 flex-shrink-0 text-muted-foreground" />
-            <span className="truncate text-sm text-foreground">
-              {workingFolder || 'No folder selected'}
-            </span>
-          </div>
+        <h3 className="text-sm font-semibold text-foreground">Images</h3>
+        <div className="mt-3">
+          <ImageUpload />
         </div>
+      </div>
 
-        <div className="mt-4">
-          <p className="text-xs text-muted-foreground">Prompt file</p>
-          <div className="mt-1.5 flex items-center gap-2 rounded-md border border-border bg-background px-3 py-2">
-            <FileTextIcon className="h-4 w-4 flex-shrink-0 text-muted-foreground" />
-            <span className="truncate text-sm text-foreground">
-              {promptFile || 'No prompt selected'}
-            </span>
-          </div>
-        </div>
+      <Separator />
 
-        <div className="mt-4 flex gap-2">
-          <Button variant="outline" size="sm" className="flex-1" onClick={handleChooseFolder}>
-            Choose folder
-          </Button>
-          <Button variant="outline" size="sm" className="flex-1" onClick={handleChoosePrompt}>
-            Choose prompt
-          </Button>
-        </div>
+      {/* Prompt Section */}
+      <div className="p-4">
+        <h3 className="text-sm font-semibold text-foreground">Selection Prompt</h3>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Describe what makes a good photo for selection
+        </p>
+        <Textarea
+          className="mt-3 min-h-[100px] resize-none text-sm"
+          placeholder="e.g., Select photos with clear faces, good composition, and vibrant colors. Prefer action shots of runners..."
+          value={prompt}
+          onChange={(e) => setPrompt(e.target.value)}
+          disabled={isRunning}
+        />
       </div>
 
       <Separator />
@@ -100,7 +78,7 @@ export function WorkspacePanel() {
       <div className="p-4">
         <h3 className="text-sm font-semibold text-foreground">Actions</h3>
 
-        <div className="mt-4 flex flex-col gap-2">
+        <div className="mt-3 flex flex-col gap-2">
           <Button
             className="w-full justify-center gap-2"
             disabled={!canRun || isRunning}
@@ -110,29 +88,27 @@ export function WorkspacePanel() {
             {isRunning ? 'Running...' : 'Run pipeline'}
           </Button>
 
-          <Button variant="outline" className="w-full justify-center gap-2" onClick={() => refreshPreviews()}>
+          <Button
+            variant="outline"
+            className="w-full justify-center gap-2"
+            onClick={() => refreshPreviews()}
+            disabled={isRunning}
+          >
             <RefreshCwIcon className={cn('h-4 w-4', isRunning && 'animate-spin')} />
             Refresh previews
           </Button>
 
-          <LogsViewer />
-        </div>
+          <Button
+            variant="outline"
+            className="w-full justify-center gap-2"
+            disabled={!canDownload}
+            onClick={handleDownload}
+          >
+            <DownloadIcon className="h-4 w-4" />
+            Download edited
+          </Button>
 
-        <div className="mt-4">
-          <p className="text-xs text-muted-foreground">Quick access</p>
-          <div className="mt-2 grid grid-cols-2 gap-2">
-            {quickAccessFolders.map((folder) => (
-              <Button
-                key={folder.id}
-                variant="outline"
-                size="sm"
-                className="justify-center"
-                onClick={() => folder.tab && setCurrentTab(folder.tab)}
-              >
-                {folder.label}
-              </Button>
-            ))}
-          </div>
+          <LogsViewer />
         </div>
       </div>
 
@@ -148,7 +124,7 @@ export function WorkspacePanel() {
       <div className="flex-1 p-4">
         <h3 className="text-sm font-semibold text-foreground">Summary</h3>
 
-        <div className="mt-4 flex flex-col gap-2">
+        <div className="mt-3 flex flex-col gap-2">
           <SummaryRow label="Input" value={summary.input} />
           <SummaryRow label="Filtered" value={summary.filtered} />
           <SummaryRow label="Edited" value={summary.edited} />

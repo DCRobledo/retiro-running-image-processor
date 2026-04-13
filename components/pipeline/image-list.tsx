@@ -7,19 +7,19 @@ import { FileIcon } from 'lucide-react'
 import { ScrollArea } from '@/components/ui/scroll-area'
 
 const tabLabels: Record<TabType, string> = {
-  selected: 'Selected Images',
+  selected: 'Uploaded Images',
   filtered: 'Filtered Images',
   edited: 'Edited Images',
 }
 
 export function ImageList() {
-  const { currentTab, selectedImages, filteredImages, editedImages, selectedImage, setSelectedImage } =
+  const { currentTab, uploadedImages, filteredImages, editedImages, selectedImage, setSelectedImage } =
     usePipelineStore()
 
   const getImages = (): ImageFile[] => {
     switch (currentTab) {
       case 'selected':
-        return selectedImages
+        return uploadedImages
       case 'filtered':
         return filteredImages
       case 'edited':

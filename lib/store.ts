@@ -3,11 +3,15 @@
 import { create } from 'zustand'
 import type { PipelineState, PipelineActions, TabType, ImageFile, PipelineStatus } from './types'
 
+function generateSessionId(): string {
+  return `session_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`
+}
+
 const initialState: PipelineState = {
   status: 'setup',
-  workingFolder: null,
-  promptFile: null,
-  selectedImages: [],
+  sessionId: null,
+  prompt: '',
+  uploadedImages: [],
   filteredImages: [],
   editedImages: [],
   debugImages: [],
@@ -26,43 +30,76 @@ const initialState: PipelineState = {
   logs: [],
 }
 
-function calculateStatus(folder: string | null, prompt: string | null, currentStatus: PipelineStatus): PipelineStatus {
+function calculateStatus(
+  hasImages: boolean,
+  hasPrompt: boolean,
+  currentStatus: PipelineStatus
+): PipelineStatus {
   if (currentStatus === 'running' || currentStatus === 'success' || currentStatus === 'error') {
     return currentStatus
   }
-  if (!folder) return 'setup'
-  if (!prompt) return 'prompt-required'
+  if (!hasImages) return 'setup'
+  if (!hasPrompt) return 'prompt-required'
   return 'ready'
 }
 
 export const usePipelineStore = create<PipelineState & PipelineActions>((set, get) => ({
   ...initialState,
 
-  setWorkingFolder: (folder: string) => {
-    const { promptFile, status } = get()
-    set({
-      workingFolder: folder,
-      status: calculateStatus(folder, promptFile, 'setup'),
-    })
-    // Auto-load images when folder is set
-    get().refreshPreviews()
+  setSessionId: (id: string) => {
+    set({ sessionId: id })
   },
 
-  setPromptFile: (file: string) => {
-    const { workingFolder, status } = get()
+  setPrompt: (prompt: string) => {
+    const { uploadedImages, status } = get()
+    const hasImages = uploadedImages.length > 0
     set({
-      promptFile: file,
-      status: calculateStatus(workingFolder, file, 'setup'),
+      prompt,
+      status: calculateStatus(hasImages, prompt.trim().length > 0, 'setup'),
+    })
+  },
+
+  addUploadedImages: (images: ImageFile[]) => {
+    const { uploadedImages, prompt, sessionId } = get()
+    const newImages = [...uploadedImages, ...images]
+    const hasPrompt = prompt.trim().length > 0
+    
+    // Generate session ID if not already set
+    const newSessionId = sessionId || generateSessionId()
+    
+    set({
+      uploadedImages: newImages,
+      sessionId: newSessionId,
+      selectedImage: newImages.length > 0 ? newImages[0] : null,
+      status: calculateStatus(newImages.length > 0, hasPrompt, 'setup'),
+      summary: {
+        ...get().summary,
+        input: newImages.length,
+      },
+    })
+  },
+
+  clearUploadedImages: () => {
+    const { prompt } = get()
+    set({
+      uploadedImages: [],
+      filteredImages: [],
+      editedImages: [],
+      debugImages: [],
+      selectedImage: null,
+      sessionId: generateSessionId(),
+      status: calculateStatus(false, prompt.trim().length > 0, 'setup'),
+      summary: initialState.summary,
     })
   },
 
   setCurrentTab: (tab: TabType) => {
     const state = get()
     let images: ImageFile[] = []
-    
+
     switch (tab) {
       case 'selected':
-        images = state.selectedImages
+        images = state.uploadedImages
         break
       case 'filtered':
         images = state.filteredImages
@@ -71,7 +108,7 @@ export const usePipelineStore = create<PipelineState & PipelineActions>((set, ge
         images = state.editedImages
         break
     }
-    
+
     set({
       currentTab: tab,
       selectedImage: images.length > 0 ? images[0] : null,
@@ -83,8 +120,8 @@ export const usePipelineStore = create<PipelineState & PipelineActions>((set, ge
   },
 
   runPipeline: async () => {
-    const { workingFolder, promptFile } = get()
-    if (!workingFolder || !promptFile) return
+    const { sessionId, prompt, uploadedImages } = get()
+    if (!sessionId || !prompt || uploadedImages.length === 0) return
 
     set({ status: 'running', logs: [], errorMessage: null })
 
@@ -92,7 +129,7 @@ export const usePipelineStore = create<PipelineState & PipelineActions>((set, ge
       const response = await fetch('/api/pipeline/run', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ workingFolder, promptFile }),
+        body: JSON.stringify({ sessionId, prompt }),
       })
 
       const result = await response.json()
@@ -119,37 +156,37 @@ export const usePipelineStore = create<PipelineState & PipelineActions>((set, ge
   },
 
   refreshPreviews: async () => {
-    const { workingFolder } = get()
-    if (!workingFolder) return
+    const { sessionId } = get()
+    if (!sessionId) return
 
     try {
       const response = await fetch('/api/images/list', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ workingFolder }),
+        body: JSON.stringify({ sessionId }),
       })
 
       const result = await response.json()
 
       if (response.ok) {
-        const selectedImages = result.selected || []
+        const uploadedImages = result.uploaded || []
         const filteredImages = result.filtered || []
         const editedImages = result.edited || []
         const debugImages = result.debug || []
 
         set({
-          selectedImages,
+          uploadedImages: uploadedImages.length > 0 ? uploadedImages : get().uploadedImages,
           filteredImages,
           editedImages,
           debugImages,
-          selectedImage: selectedImages.length > 0 ? selectedImages[0] : null,
+          selectedImage: get().selectedImage || (uploadedImages.length > 0 ? uploadedImages[0] : null),
           summary: {
-            input: selectedImages.length,
+            input: uploadedImages.length || get().uploadedImages.length,
             filtered: filteredImages.length,
             edited: editedImages.length,
             debug: debugImages.length,
             selected: filteredImages.length,
-            rejected: selectedImages.length - filteredImages.length,
+            rejected: (uploadedImages.length || get().uploadedImages.length) - filteredImages.length,
             errors: 0,
           },
         })
@@ -160,6 +197,6 @@ export const usePipelineStore = create<PipelineState & PipelineActions>((set, ge
   },
 
   reset: () => {
-    set(initialState)
+    set({ ...initialState, sessionId: generateSessionId() })
   },
 }))

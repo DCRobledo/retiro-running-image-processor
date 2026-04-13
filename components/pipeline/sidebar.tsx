@@ -6,18 +6,18 @@ import type { TabType } from '@/lib/types'
 import { CheckCircle2, Filter, ImageIcon } from 'lucide-react'
 
 const tabs: { id: TabType; label: string; icon: React.ReactNode }[] = [
-  { id: 'selected', label: 'Selected', icon: <CheckCircle2 className="h-4 w-4" /> },
+  { id: 'selected', label: 'Uploaded', icon: <CheckCircle2 className="h-4 w-4" /> },
   { id: 'filtered', label: 'Filtered', icon: <Filter className="h-4 w-4" /> },
   { id: 'edited', label: 'Edited', icon: <ImageIcon className="h-4 w-4" /> },
 ]
 
 export function Sidebar() {
-  const { currentTab, setCurrentTab, selectedImages, filteredImages, editedImages } = usePipelineStore()
+  const { currentTab, setCurrentTab, uploadedImages, filteredImages, editedImages } = usePipelineStore()
 
   const getCounts = (tab: TabType): number => {
     switch (tab) {
       case 'selected':
-        return selectedImages.length
+        return uploadedImages.length
       case 'filtered':
         return filteredImages.length
       case 'edited':

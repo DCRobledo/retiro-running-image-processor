@@ -2,37 +2,46 @@ import { NextRequest, NextResponse } from 'next/server'
 import fs from 'fs/promises'
 import path from 'path'
 
+const UPLOAD_DIR = path.join(process.cwd(), 'tmp', 'uploads')
+
 const MIME_TYPES: Record<string, string> = {
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.png': 'image/png',
   '.webp': 'image/webp',
+  '.gif': 'image/gif',
 }
 
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url)
-    const imagePath = searchParams.get('path')
+    const sessionId = searchParams.get('sessionId')
+    const folder = searchParams.get('folder')
+    const name = searchParams.get('name')
 
-    if (!imagePath) {
-      return NextResponse.json({ error: 'Path is required' }, { status: 400 })
+    if (!sessionId || !folder || !name) {
+      return NextResponse.json(
+        { error: 'sessionId, folder, and name are required' },
+        { status: 400 }
+      )
     }
 
     // Security: Prevent path traversal
-    const normalizedPath = path.normalize(imagePath)
-    if (normalizedPath.includes('..')) {
+    if (sessionId.includes('..') || folder.includes('..') || name.includes('..')) {
       return NextResponse.json({ error: 'Invalid path' }, { status: 400 })
     }
 
+    const filePath = path.join(UPLOAD_DIR, sessionId, folder, name)
+
     // Check if file exists
     try {
-      await fs.access(normalizedPath)
+      await fs.access(filePath)
     } catch {
       return NextResponse.json({ error: 'File not found' }, { status: 404 })
     }
 
     // Get file extension and MIME type
-    const ext = path.extname(normalizedPath).toLowerCase()
+    const ext = path.extname(filePath).toLowerCase()
     const mimeType = MIME_TYPES[ext]
 
     if (!mimeType) {
@@ -40,7 +49,7 @@ export async function GET(request: NextRequest) {
     }
 
     // Read and return the file
-    const fileBuffer = await fs.readFile(normalizedPath)
+    const fileBuffer = await fs.readFile(filePath)
 
     return new NextResponse(fileBuffer, {
       status: 200,

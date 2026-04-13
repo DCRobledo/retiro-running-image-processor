@@ -3,6 +3,8 @@ import { spawn, ChildProcess } from 'child_process'
 import path from 'path'
 import fs from 'fs/promises'
 
+const UPLOAD_DIR = path.join(process.cwd(), 'tmp', 'uploads')
+
 interface PipelineResult {
   success: boolean
   logs: string[]
@@ -58,7 +60,6 @@ function parseSummaryFromLogs(logs: string[]): { selected: number; rejected: num
   let errors = 0
 
   for (const line of logs) {
-    // Parse lines like "Selected: 5" from filter_photos.py summary
     const selectedMatch = line.match(/Selected:\s*(\d+)/i)
     if (selectedMatch) {
       selected = parseInt(selectedMatch[1], 10)
@@ -79,7 +80,7 @@ function parseSummaryFromLogs(logs: string[]): { selected: number; rejected: num
 async function countFilesInFolder(folderPath: string): Promise<number> {
   try {
     const files = await fs.readdir(folderPath)
-    const imageExtensions = ['.jpg', '.jpeg', '.png', '.webp']
+    const imageExtensions = ['.jpg', '.jpeg', '.png', '.webp', '.gif']
     return files.filter((f) =>
       imageExtensions.some((ext) => f.toLowerCase().endsWith(ext))
     ).length
@@ -88,32 +89,45 @@ async function countFilesInFolder(folderPath: string): Promise<number> {
   }
 }
 
+async function ensureDir(dir: string) {
+  try {
+    await fs.access(dir)
+  } catch {
+    await fs.mkdir(dir, { recursive: true })
+  }
+}
+
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
-    const { workingFolder, promptFile } = body
+    const { sessionId, prompt } = body
 
-    if (!workingFolder || !promptFile) {
+    if (!sessionId || !prompt) {
       return NextResponse.json(
-        { error: 'Working folder and prompt file are required' },
+        { error: 'Session ID and prompt are required' },
         { status: 400 }
       )
     }
 
     const logs: string[] = []
     const scriptsDir = path.join(process.cwd(), 'scripts')
+    const sessionDir = path.join(UPLOAD_DIR, sessionId)
 
-    // Define folder paths based on working folder
-    // The working folder structure:
-    // - input/ (or selected/) - source images
-    // - filtered/ - images that passed the filter
-    // - edited/ - final edited images
-    // - debug/ - debug preview images
-    const inputFolder = workingFolder
-    const filteredFolder = path.join(workingFolder, 'filtered')
-    const editedFolder = path.join(workingFolder, 'edited')
-    const debugFolder = path.join(workingFolder, 'debug')
-    const reportFile = path.join(workingFolder, 'filter_report.csv')
+    // Define folder paths
+    const inputFolder = path.join(sessionDir, 'input')
+    const filteredFolder = path.join(sessionDir, 'filtered')
+    const editedFolder = path.join(sessionDir, 'edited')
+    const debugFolder = path.join(sessionDir, 'debug')
+    const reportFile = path.join(sessionDir, 'filter_report.csv')
+    const promptFile = path.join(sessionDir, 'prompt.txt')
+
+    // Ensure output folders exist
+    await ensureDir(filteredFolder)
+    await ensureDir(editedFolder)
+    await ensureDir(debugFolder)
+
+    // Write prompt to file
+    await fs.writeFile(promptFile, prompt, 'utf-8')
 
     const env = {
       OPENAI_API_KEY: process.env.OPENAI_API_KEY,
@@ -123,10 +137,18 @@ export async function POST(request: NextRequest) {
     const inputCount = await countFilesInFolder(inputFolder)
     logs.push(`[INFO] Found ${inputCount} images in input folder`)
 
+    if (inputCount === 0) {
+      return NextResponse.json({
+        success: false,
+        logs: ['[ERROR] No images found in input folder'],
+        error: 'No images to process',
+      } as PipelineResult)
+    }
+
     // Step 1: Run filter_photos.py
     logs.push('[INFO] Starting filtering pipeline...')
     logs.push(`[INFO] Source folder: ${inputFolder}`)
-    logs.push(`[INFO] Prompt file: ${promptFile}`)
+    logs.push(`[INFO] Prompt: ${prompt.substring(0, 100)}...`)
 
     const filterResult = await runPythonScript(
       path.join(scriptsDir, 'filter_photos.py'),
@@ -147,7 +169,6 @@ export async function POST(request: NextRequest) {
     }
 
     if (filterResult.stderr) {
-      // stderr might contain warnings, not just errors
       filterResult.stderr.split('\n').filter(Boolean).forEach((line) => {
         if (!line.includes('DeprecationWarning') && !line.includes('FutureWarning')) {
           logs.push(`[FILTER WARN] ${line}`)
