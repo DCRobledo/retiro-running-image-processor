@@ -1,7 +1,99 @@
 import { NextRequest, NextResponse } from 'next/server'
+import fs from 'fs/promises'
+import path from 'path'
 
-// Mock image data for demo purposes
-// In a real desktop app, this would read from the filesystem
+const SUPPORTED_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp']
+
+interface ImageFile {
+  name: string
+  path: string
+  size: number
+  width: number
+  height: number
+  url: string
+}
+
+async function listImagesInFolder(folderPath: string, subfolder: string): Promise<ImageFile[]> {
+  const fullPath = path.join(folderPath, subfolder)
+  
+  try {
+    await fs.access(fullPath)
+  } catch {
+    return []
+  }
+
+  try {
+    const files = await fs.readdir(fullPath)
+    const images: ImageFile[] = []
+
+    for (const file of files) {
+      const ext = path.extname(file).toLowerCase()
+      if (!SUPPORTED_EXTENSIONS.includes(ext)) continue
+
+      const filePath = path.join(fullPath, file)
+      try {
+        const stats = await fs.stat(filePath)
+        if (stats.isFile()) {
+          images.push({
+            name: file,
+            path: filePath,
+            size: stats.size,
+            width: 0, // Would need image library to get actual dimensions
+            height: 0,
+            url: `/api/images/serve?path=${encodeURIComponent(filePath)}`,
+          })
+        }
+      } catch {
+        // Skip files we can't stat
+      }
+    }
+
+    return images.sort((a, b) => a.name.localeCompare(b.name))
+  } catch {
+    return []
+  }
+}
+
+async function listRootImages(folderPath: string): Promise<ImageFile[]> {
+  try {
+    await fs.access(folderPath)
+  } catch {
+    return []
+  }
+
+  try {
+    const files = await fs.readdir(folderPath)
+    const images: ImageFile[] = []
+
+    for (const file of files) {
+      const ext = path.extname(file).toLowerCase()
+      if (!SUPPORTED_EXTENSIONS.includes(ext)) continue
+
+      const filePath = path.join(folderPath, file)
+      try {
+        const stats = await fs.stat(filePath)
+        if (stats.isFile()) {
+          images.push({
+            name: file,
+            path: filePath,
+            size: stats.size,
+            width: 0,
+            height: 0,
+            url: `/api/images/serve?path=${encodeURIComponent(filePath)}`,
+          })
+        }
+      } catch {
+        // Skip files we can't stat
+      }
+    }
+
+    return images.sort((a, b) => a.name.localeCompare(b.name))
+  } catch {
+    return []
+  }
+}
+
+// Mock image data for demo purposes when no real folder is provided
 const mockImages = {
   selected: [
     { name: 'IMG_4527.jpg', path: '/selected/IMG_4527.jpg', size: 2936012, width: 3168, height: 4224, url: '/placeholder.svg?height=600&width=450&query=runners marathon woman boy blue shirt' },
@@ -44,8 +136,33 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Working folder is required' }, { status: 400 })
     }
 
-    // In a real implementation, this would scan the filesystem
-    // For demo, return mock data
+    // Check if the folder exists on the filesystem
+    let folderExists = false
+    try {
+      await fs.access(workingFolder)
+      folderExists = true
+    } catch {
+      folderExists = false
+    }
+
+    if (folderExists) {
+      // Scan real filesystem
+      const [selected, filtered, edited, debug] = await Promise.all([
+        listRootImages(workingFolder), // Input images are in the root
+        listImagesInFolder(workingFolder, 'filtered'),
+        listImagesInFolder(workingFolder, 'edited'),
+        listImagesInFolder(workingFolder, 'debug'),
+      ])
+
+      return NextResponse.json({
+        selected,
+        filtered,
+        edited,
+        debug,
+      })
+    }
+
+    // Return mock data for demo
     return NextResponse.json(mockImages)
   } catch (error) {
     return NextResponse.json({ error: 'Failed to list images' }, { status: 500 })

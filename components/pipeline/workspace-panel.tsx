@@ -3,7 +3,8 @@
 import { usePipelineStore } from '@/lib/store'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
-import { FolderIcon, FileTextIcon, PlayIcon, RefreshCwIcon, FolderOpenIcon } from 'lucide-react'
+import { FolderIcon, FileTextIcon, PlayIcon, RefreshCwIcon } from 'lucide-react'
+import { LogsViewer } from './logs-viewer'
 import { cn } from '@/lib/utils'
 
 const statusConfig = {
@@ -113,6 +114,8 @@ export function WorkspacePanel() {
             <RefreshCwIcon className={cn('h-4 w-4', isRunning && 'animate-spin')} />
             Refresh previews
           </Button>
+
+          <LogsViewer />
         </div>
 
         <div className="mt-4">
