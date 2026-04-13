@@ -3,10 +3,15 @@ import { type NextRequest, NextResponse } from 'next/server'
 import type { ImageFile } from '@/lib/types'
 
 export async function POST(request: NextRequest) {
+  console.log('[Upload] Starting upload request')
+  
   try {
     const formData = await request.formData()
     const sessionId = formData.get('sessionId') as string
     const files = formData.getAll('files') as File[]
+
+    console.log('[Upload] Session ID:', sessionId)
+    console.log('[Upload] Files received:', files.length)
 
     if (!sessionId) {
       return NextResponse.json({ error: 'Session ID is required' }, { status: 400 })
@@ -16,27 +21,40 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'No files provided' }, { status: 400 })
     }
 
+    // Check if BLOB_READ_WRITE_TOKEN is available
+    if (!process.env.BLOB_READ_WRITE_TOKEN) {
+      console.error('[Upload] BLOB_READ_WRITE_TOKEN is not set')
+      return NextResponse.json({ error: 'Blob storage not configured' }, { status: 500 })
+    }
+
     const uploadedImages: ImageFile[] = []
 
     for (const file of files) {
       if (!file.type.startsWith('image/')) {
+        console.log('[Upload] Skipping non-image file:', file.name)
         continue
       }
 
       const fileName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_')
       const pathname = `${sessionId}/input/${fileName}`
+      
+      console.log('[Upload] Uploading file:', fileName, 'to path:', pathname)
 
       const blob = await put(pathname, file, {
-        access: 'private',
+        access: 'public',
       })
+
+      console.log('[Upload] File uploaded successfully:', blob.url)
 
       uploadedImages.push({
         name: fileName,
         path: blob.pathname,
         size: file.size,
-        url: `/api/images/serve?pathname=${encodeURIComponent(blob.pathname)}`,
+        url: blob.url,
       })
     }
+
+    console.log('[Upload] All files uploaded:', uploadedImages.length)
 
     return NextResponse.json({
       success: true,
@@ -44,7 +62,7 @@ export async function POST(request: NextRequest) {
       sessionId,
     })
   } catch (error) {
-    console.error('Upload error:', error)
+    console.error('[Upload] Error:', error)
     return NextResponse.json(
       { error: error instanceof Error ? error.message : 'Upload failed' },
       { status: 500 }

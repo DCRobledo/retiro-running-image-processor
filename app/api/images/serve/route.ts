@@ -1,21 +1,12 @@
-import { get } from '@vercel/blob'
+import { list } from '@vercel/blob'
 import { type NextRequest, NextResponse } from 'next/server'
-
-const MIME_TYPES: Record<string, string> = {
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.png': 'image/png',
-  '.webp': 'image/webp',
-  '.gif': 'image/gif',
-}
 
 export async function GET(request: NextRequest) {
   try {
-    const { searchParams } = new URL(request.url)
-    const pathname = searchParams.get('pathname')
+    const pathname = request.nextUrl.searchParams.get('pathname')
 
     if (!pathname) {
-      return NextResponse.json({ error: 'pathname is required' }, { status: 400 })
+      return NextResponse.json({ error: 'Missing pathname' }, { status: 400 })
     }
 
     // Security: Prevent path traversal
@@ -23,43 +14,17 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Invalid path' }, { status: 400 })
     }
 
-    const result = await get(pathname, {
-      access: 'private',
-      ifNoneMatch: request.headers.get('if-none-match') ?? undefined,
-    })
-
-    if (!result) {
-      return NextResponse.json({ error: 'File not found' }, { status: 404 })
+    // For public blobs, find the blob and redirect to its URL
+    const { blobs } = await list({ prefix: pathname, limit: 1 })
+    
+    if (blobs.length === 0) {
+      return new NextResponse('Not found', { status: 404 })
     }
 
-    // Handle 304 Not Modified
-    if (result.statusCode === 304) {
-      return new NextResponse(null, {
-        status: 304,
-        headers: {
-          ETag: result.blob.etag,
-          'Cache-Control': 'private, no-cache',
-        },
-      })
-    }
-
-    // Get file extension and MIME type
-    const ext = pathname.substring(pathname.lastIndexOf('.')).toLowerCase()
-    const mimeType = MIME_TYPES[ext] || 'application/octet-stream'
-
-    return new NextResponse(result.stream, {
-      status: 200,
-      headers: {
-        'Content-Type': mimeType,
-        ETag: result.blob.etag,
-        'Cache-Control': 'private, no-cache',
-      },
-    })
+    // Redirect to the public blob URL
+    return NextResponse.redirect(blobs[0].url)
   } catch (error) {
     console.error('Serve error:', error)
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Failed to serve image' },
-      { status: 500 }
-    )
+    return NextResponse.json({ error: 'Failed to serve file' }, { status: 500 })
   }
 }

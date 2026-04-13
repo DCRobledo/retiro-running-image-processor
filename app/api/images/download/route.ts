@@ -1,6 +1,6 @@
-import { list, get } from '@vercel/blob'
+import { list } from '@vercel/blob'
 import { type NextRequest, NextResponse } from 'next/server'
-import archiver from 'archiver'
+import JSZip from 'jszip'
 
 const IMAGE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp', '.gif']
 
@@ -31,34 +31,20 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'No images to download' }, { status: 404 })
     }
 
-    // Create a zip archive
-    const archive = archiver('zip', { zlib: { level: 5 } })
-    const chunks: Buffer[] = []
+    // Create a zip archive using JSZip
+    const zip = new JSZip()
 
-    archive.on('data', (chunk: Buffer) => {
-      chunks.push(chunk)
-    })
-
-    // Add files to archive
+    // Add files to archive by fetching from public URLs
     for (const blob of imageBlobs) {
-      const result = await get(blob.pathname, { access: 'private' })
-      if (result && result.statusCode !== 304) {
-        const arrayBuffer = await new Response(result.stream).arrayBuffer()
-        const buffer = Buffer.from(arrayBuffer)
+      const response = await fetch(blob.url)
+      if (response.ok) {
+        const arrayBuffer = await response.arrayBuffer()
         const fileName = blob.pathname.split('/').pop() || 'image'
-        archive.append(buffer, { name: fileName })
+        zip.file(fileName, arrayBuffer)
       }
     }
 
-    await archive.finalize()
-
-    // Wait for archive to complete
-    await new Promise<void>((resolve, reject) => {
-      archive.on('end', resolve)
-      archive.on('error', reject)
-    })
-
-    const zipBuffer = Buffer.concat(chunks)
+    const zipBuffer = await zip.generateAsync({ type: 'arraybuffer' })
 
     return new NextResponse(zipBuffer, {
       status: 200,

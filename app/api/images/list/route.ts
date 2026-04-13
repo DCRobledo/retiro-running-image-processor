@@ -25,7 +25,7 @@ async function getImagesFromFolder(
         name,
         path: blob.pathname,
         size: blob.size,
-        url: `/api/images/serve?pathname=${encodeURIComponent(blob.pathname)}`,
+        url: blob.url,
       })
     }
 
