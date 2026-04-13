@@ -17,14 +17,6 @@ function boxHeight(box: Box): number {
   return Math.max(0, box.y2 - box.y1)
 }
 
-function boxCenterX(box: Box): number {
-  return (box.x1 + box.x2) / 2
-}
-
-function boxCenterY(box: Box): number {
-  return (box.y1 + box.y2) / 2
-}
-
 function clipBox(box: Box, width: number, height: number): Box {
   return {
     x1: Math.max(0, Math.min(box.x1, width)),
@@ -34,34 +26,21 @@ function clipBox(box: Box, width: number, height: number): Box {
   }
 }
 
-function unionBoxes(boxes: Box[]): Box {
-  if (boxes.length === 0) {
-    return { x1: 0, y1: 0, x2: 0, y2: 0 }
-  }
-  return {
-    x1: Math.min(...boxes.map((b) => b.x1)),
-    y1: Math.min(...boxes.map((b) => b.y1)),
-    x2: Math.max(...boxes.map((b) => b.x2)),
-    y2: Math.max(...boxes.map((b) => b.y2)),
-  }
-}
-
 // Simple center-weighted crop for Instagram (1:1 square)
-// Since we don't have YOLO/OpenCV in JS, we use a smart center crop
-// that assumes subjects are typically in the center-bottom area
+// Without YOLO/OpenCV, we use a smart center crop that assumes
+// subjects are typically in the center area of the image
 function computeSmartSquareCrop(width: number, height: number): Box {
   const side = Math.min(width, height)
   
   // Center horizontally
   const x1 = (width - side) / 2
   
-  // For vertical positioning, bias slightly toward the bottom
-  // to catch people's faces/bodies better (they're usually not at the very top)
+  // Center vertically with slight bias toward top to avoid cutting heads
   let y1 = (height - side) / 2
   
-  // If image is portrait, shift crop up slightly to avoid cutting off heads
+  // If image is portrait, shift crop up slightly
   if (height > width) {
-    y1 = Math.max(0, y1 - side * 0.1)
+    y1 = Math.max(0, y1 - side * 0.05)
   }
   
   return clipBox(
@@ -71,29 +50,94 @@ function computeSmartSquareCrop(width: number, height: number): Box {
   )
 }
 
-// Apply Instagram-style color enhancement
+// Apply the exact same color filter as the Python script:
+// - Brightness: 1.07
+// - Contrast: 1.08
+// - Saturation: 1.06
+// - Red channel: *= 1.03
+// - Blue channel: *= 0.99
+// - Vignette: 1.0 - 0.10 * (dist / max_dist) ** 1.8
 async function applyRealisticPreset(imageBuffer: Buffer): Promise<Buffer> {
-  // Apply subtle enhancements similar to the Python version:
-  // - Slight brightness boost (1.07)
-  // - Slight contrast boost (1.08)
-  // - Slight saturation boost (1.06)
-  // - Subtle warm tone shift
-  // - Very subtle vignette effect
+  // Get raw pixel data
+  const image = sharp(imageBuffer)
+  const metadata = await image.metadata()
+  const width = metadata.width || OUTPUT_SIZE
+  const height = metadata.height || OUTPUT_SIZE
   
-  const processed = await sharp(imageBuffer)
-    // Brightness and contrast adjustments
-    .modulate({
-      brightness: 1.07,
-      saturation: 1.06,
-    })
-    // Slight contrast increase
-    .linear(1.08, -(128 * 0.08))
-    // Resize to Instagram size
+  // Get raw RGB pixels
+  const { data, info } = await image
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true })
+  
+  const pixels = new Uint8Array(data)
+  const channels = info.channels // Should be 4 (RGBA)
+  
+  // Calculate vignette parameters
+  const cx = width / 2
+  const cy = height / 2
+  const maxDist = Math.sqrt(cx * cx + cy * cy)
+  
+  // Process each pixel
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const idx = (y * width + x) * channels
+      
+      let r = pixels[idx]
+      let g = pixels[idx + 1]
+      let b = pixels[idx + 2]
+      // Alpha at idx + 3
+      
+      // 1. Apply brightness (1.07)
+      r = r * 1.07
+      g = g * 1.07
+      b = b * 1.07
+      
+      // 2. Apply contrast (1.08) - using the formula: (value - 128) * contrast + 128
+      r = (r - 128) * 1.08 + 128
+      g = (g - 128) * 1.08 + 128
+      b = (b - 128) * 1.08 + 128
+      
+      // 3. Apply saturation (1.06)
+      // Convert to grayscale, then blend
+      const gray = 0.299 * r + 0.587 * g + 0.114 * b
+      r = gray + (r - gray) * 1.06
+      g = gray + (g - gray) * 1.06
+      b = gray + (b - gray) * 1.06
+      
+      // 4. Apply color temperature shift (warm tone)
+      r = r * 1.03  // Red boost
+      b = b * 0.99  // Blue reduction
+      
+      // 5. Apply vignette
+      const dist = Math.sqrt((x - cx) ** 2 + (y - cy) ** 2)
+      let vignette = 1.0 - 0.10 * Math.pow(dist / maxDist, 1.8)
+      vignette = Math.max(0.90, Math.min(1.0, vignette))
+      
+      r = r * vignette
+      g = g * vignette
+      b = b * vignette
+      
+      // Clamp values to 0-255
+      pixels[idx] = Math.max(0, Math.min(255, Math.round(r)))
+      pixels[idx + 1] = Math.max(0, Math.min(255, Math.round(g)))
+      pixels[idx + 2] = Math.max(0, Math.min(255, Math.round(b)))
+    }
+  }
+  
+  // Create output image from processed pixels
+  const processed = await sharp(Buffer.from(pixels), {
+    raw: {
+      width: info.width,
+      height: info.height,
+      channels: info.channels,
+    },
+  })
     .resize(OUTPUT_SIZE, OUTPUT_SIZE, {
       fit: 'cover',
       position: 'center',
+      kernel: 'lanczos3',
     })
-    // Output as high quality JPEG
     .jpeg({ quality: 95 })
     .toBuffer()
 
@@ -151,7 +195,7 @@ export async function editPhoto(
         height: Math.round(boxHeight(crop) * scale),
       }
       
-      // Create SVG with scaled dimensions
+      // Create SVG with scaled dimensions - red box for crop area
       const svgOverlay = `
         <svg width="${debugWidth}" height="${debugHeight}">
           <rect 
