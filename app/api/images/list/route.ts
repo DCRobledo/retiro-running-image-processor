@@ -1,40 +1,37 @@
-import { NextRequest, NextResponse } from 'next/server'
-import fs from 'fs/promises'
-import path from 'path'
+import { list } from '@vercel/blob'
+import { type NextRequest, NextResponse } from 'next/server'
 import type { ImageFile } from '@/lib/types'
 
-const UPLOAD_DIR = path.join(process.cwd(), 'tmp', 'uploads')
 const IMAGE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp', '.gif']
 
 async function getImagesFromFolder(
   sessionId: string,
   folder: string
 ): Promise<ImageFile[]> {
-  const folderPath = path.join(UPLOAD_DIR, sessionId, folder)
+  const prefix = `${sessionId}/${folder}/`
 
   try {
-    await fs.access(folderPath)
-    const files = await fs.readdir(folderPath)
+    const { blobs } = await list({ prefix })
 
     const images: ImageFile[] = []
 
-    for (const file of files) {
-      const ext = path.extname(file).toLowerCase()
+    for (const blob of blobs) {
+      const ext = blob.pathname.substring(blob.pathname.lastIndexOf('.')).toLowerCase()
       if (!IMAGE_EXTENSIONS.includes(ext)) continue
 
-      const filePath = path.join(folderPath, file)
-      const stats = await fs.stat(filePath)
+      const name = blob.pathname.split('/').pop() || 'unknown'
 
       images.push({
-        name: file,
-        path: filePath,
-        size: stats.size,
-        url: `/api/images/serve?sessionId=${sessionId}&folder=${folder}&name=${encodeURIComponent(file)}`,
+        name,
+        path: blob.pathname,
+        size: blob.size,
+        url: `/api/images/serve?pathname=${encodeURIComponent(blob.pathname)}`,
       })
     }
 
     return images.sort((a, b) => a.name.localeCompare(b.name))
-  } catch {
+  } catch (error) {
+    console.error(`Error listing ${folder}:`, error)
     return []
   }
 }

@@ -1,17 +1,6 @@
-import { NextRequest, NextResponse } from 'next/server'
-import fs from 'fs/promises'
-import path from 'path'
+import { put } from '@vercel/blob'
+import { type NextRequest, NextResponse } from 'next/server'
 import type { ImageFile } from '@/lib/types'
-
-const UPLOAD_DIR = path.join(process.cwd(), 'tmp', 'uploads')
-
-async function ensureDir(dir: string) {
-  try {
-    await fs.access(dir)
-  } catch {
-    await fs.mkdir(dir, { recursive: true })
-  }
-}
 
 export async function POST(request: NextRequest) {
   try {
@@ -27,10 +16,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'No files provided' }, { status: 400 })
     }
 
-    // Create session directory
-    const sessionDir = path.join(UPLOAD_DIR, sessionId, 'input')
-    await ensureDir(sessionDir)
-
     const uploadedImages: ImageFile[] = []
 
     for (const file of files) {
@@ -38,17 +23,18 @@ export async function POST(request: NextRequest) {
         continue
       }
 
-      const buffer = Buffer.from(await file.arrayBuffer())
       const fileName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_')
-      const filePath = path.join(sessionDir, fileName)
+      const pathname = `${sessionId}/input/${fileName}`
 
-      await fs.writeFile(filePath, buffer)
+      const blob = await put(pathname, file, {
+        access: 'private',
+      })
 
       uploadedImages.push({
         name: fileName,
-        path: filePath,
+        path: blob.pathname,
         size: file.size,
-        url: `/api/images/serve?sessionId=${sessionId}&folder=input&name=${encodeURIComponent(fileName)}`,
+        url: `/api/images/serve?pathname=${encodeURIComponent(blob.pathname)}`,
       })
     }
 

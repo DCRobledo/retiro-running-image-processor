@@ -1,8 +1,5 @@
-import { NextRequest, NextResponse } from 'next/server'
-import fs from 'fs/promises'
-import path from 'path'
-
-const UPLOAD_DIR = path.join(process.cwd(), 'tmp', 'uploads')
+import { get } from '@vercel/blob'
+import { type NextRequest, NextResponse } from 'next/server'
 
 const MIME_TYPES: Record<string, string> = {
   '.jpg': 'image/jpeg',
@@ -15,50 +12,51 @@ const MIME_TYPES: Record<string, string> = {
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url)
-    const sessionId = searchParams.get('sessionId')
-    const folder = searchParams.get('folder')
-    const name = searchParams.get('name')
+    const pathname = searchParams.get('pathname')
 
-    if (!sessionId || !folder || !name) {
-      return NextResponse.json(
-        { error: 'sessionId, folder, and name are required' },
-        { status: 400 }
-      )
+    if (!pathname) {
+      return NextResponse.json({ error: 'pathname is required' }, { status: 400 })
     }
 
     // Security: Prevent path traversal
-    if (sessionId.includes('..') || folder.includes('..') || name.includes('..')) {
+    if (pathname.includes('..')) {
       return NextResponse.json({ error: 'Invalid path' }, { status: 400 })
     }
 
-    const filePath = path.join(UPLOAD_DIR, sessionId, folder, name)
+    const result = await get(pathname, {
+      access: 'private',
+      ifNoneMatch: request.headers.get('if-none-match') ?? undefined,
+    })
 
-    // Check if file exists
-    try {
-      await fs.access(filePath)
-    } catch {
+    if (!result) {
       return NextResponse.json({ error: 'File not found' }, { status: 404 })
     }
 
-    // Get file extension and MIME type
-    const ext = path.extname(filePath).toLowerCase()
-    const mimeType = MIME_TYPES[ext]
-
-    if (!mimeType) {
-      return NextResponse.json({ error: 'Unsupported file type' }, { status: 400 })
+    // Handle 304 Not Modified
+    if (result.statusCode === 304) {
+      return new NextResponse(null, {
+        status: 304,
+        headers: {
+          ETag: result.blob.etag,
+          'Cache-Control': 'private, no-cache',
+        },
+      })
     }
 
-    // Read and return the file
-    const fileBuffer = await fs.readFile(filePath)
+    // Get file extension and MIME type
+    const ext = pathname.substring(pathname.lastIndexOf('.')).toLowerCase()
+    const mimeType = MIME_TYPES[ext] || 'application/octet-stream'
 
-    return new NextResponse(fileBuffer, {
+    return new NextResponse(result.stream, {
       status: 200,
       headers: {
         'Content-Type': mimeType,
-        'Cache-Control': 'public, max-age=3600',
+        ETag: result.blob.etag,
+        'Cache-Control': 'private, no-cache',
       },
     })
   } catch (error) {
+    console.error('Serve error:', error)
     return NextResponse.json(
       { error: error instanceof Error ? error.message : 'Failed to serve image' },
       { status: 500 }

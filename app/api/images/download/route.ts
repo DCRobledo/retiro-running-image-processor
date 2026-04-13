@@ -1,10 +1,8 @@
-import { NextRequest, NextResponse } from 'next/server'
-import fs from 'fs/promises'
-import path from 'path'
+import { list, get } from '@vercel/blob'
+import { type NextRequest, NextResponse } from 'next/server'
 import archiver from 'archiver'
-import { Readable } from 'stream'
 
-const UPLOAD_DIR = path.join(process.cwd(), 'tmp', 'uploads')
+const IMAGE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp', '.gif']
 
 export async function GET(request: NextRequest) {
   try {
@@ -21,23 +19,15 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Invalid path' }, { status: 400 })
     }
 
-    const folderPath = path.join(UPLOAD_DIR, sessionId, folder)
+    const prefix = `${sessionId}/${folder}/`
+    const { blobs } = await list({ prefix })
 
-    // Check if folder exists
-    try {
-      await fs.access(folderPath)
-    } catch {
-      return NextResponse.json({ error: 'Folder not found' }, { status: 404 })
-    }
+    const imageBlobs = blobs.filter((blob) => {
+      const ext = blob.pathname.substring(blob.pathname.lastIndexOf('.')).toLowerCase()
+      return IMAGE_EXTENSIONS.includes(ext)
+    })
 
-    // Get files in folder
-    const files = await fs.readdir(folderPath)
-    const imageExtensions = ['.jpg', '.jpeg', '.png', '.webp', '.gif']
-    const imageFiles = files.filter((f) =>
-      imageExtensions.some((ext) => f.toLowerCase().endsWith(ext))
-    )
-
-    if (imageFiles.length === 0) {
+    if (imageBlobs.length === 0) {
       return NextResponse.json({ error: 'No images to download' }, { status: 404 })
     }
 
@@ -50,10 +40,14 @@ export async function GET(request: NextRequest) {
     })
 
     // Add files to archive
-    for (const file of imageFiles) {
-      const filePath = path.join(folderPath, file)
-      const fileBuffer = await fs.readFile(filePath)
-      archive.append(fileBuffer, { name: file })
+    for (const blob of imageBlobs) {
+      const result = await get(blob.pathname, { access: 'private' })
+      if (result && result.statusCode !== 304) {
+        const arrayBuffer = await new Response(result.stream).arrayBuffer()
+        const buffer = Buffer.from(arrayBuffer)
+        const fileName = blob.pathname.split('/').pop() || 'image'
+        archive.append(buffer, { name: fileName })
+      }
     }
 
     await archive.finalize()

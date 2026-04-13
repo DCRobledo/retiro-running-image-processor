@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { spawn, ChildProcess } from 'child_process'
+import { list, get, put } from '@vercel/blob'
 import path from 'path'
 import fs from 'fs/promises'
-
-const UPLOAD_DIR = path.join(process.cwd(), 'tmp', 'uploads')
+import os from 'os'
 
 interface PipelineResult {
   success: boolean
@@ -19,6 +19,8 @@ interface PipelineResult {
   }
   error?: string
 }
+
+const IMAGE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp', '.gif']
 
 function runPythonScript(
   scriptPath: string,
@@ -80,9 +82,8 @@ function parseSummaryFromLogs(logs: string[]): { selected: number; rejected: num
 async function countFilesInFolder(folderPath: string): Promise<number> {
   try {
     const files = await fs.readdir(folderPath)
-    const imageExtensions = ['.jpg', '.jpeg', '.png', '.webp', '.gif']
     return files.filter((f) =>
-      imageExtensions.some((ext) => f.toLowerCase().endsWith(ext))
+      IMAGE_EXTENSIONS.some((ext) => f.toLowerCase().endsWith(ext))
     ).length
   } catch {
     return 0
@@ -97,7 +98,64 @@ async function ensureDir(dir: string) {
   }
 }
 
+async function downloadBlobsToFolder(sessionId: string, folder: string, localDir: string): Promise<number> {
+  await ensureDir(localDir)
+  
+  const prefix = `${sessionId}/${folder}/`
+  const { blobs } = await list({ prefix })
+  
+  let count = 0
+  for (const blob of blobs) {
+    const ext = blob.pathname.substring(blob.pathname.lastIndexOf('.')).toLowerCase()
+    if (!IMAGE_EXTENSIONS.includes(ext)) continue
+    
+    const result = await get(blob.pathname, { access: 'private' })
+    if (result && result.statusCode !== 304) {
+      const arrayBuffer = await new Response(result.stream).arrayBuffer()
+      const buffer = Buffer.from(arrayBuffer)
+      const fileName = blob.pathname.split('/').pop() || 'image'
+      await fs.writeFile(path.join(localDir, fileName), buffer)
+      count++
+    }
+  }
+  
+  return count
+}
+
+async function uploadFolderToBlob(localDir: string, sessionId: string, folder: string): Promise<number> {
+  try {
+    const files = await fs.readdir(localDir)
+    let count = 0
+    
+    for (const file of files) {
+      const ext = path.extname(file).toLowerCase()
+      if (!IMAGE_EXTENSIONS.includes(ext)) continue
+      
+      const filePath = path.join(localDir, file)
+      const fileBuffer = await fs.readFile(filePath)
+      const pathname = `${sessionId}/${folder}/${file}`
+      
+      await put(pathname, fileBuffer, { access: 'private' })
+      count++
+    }
+    
+    return count
+  } catch {
+    return 0
+  }
+}
+
+async function cleanupTempDir(dir: string) {
+  try {
+    await fs.rm(dir, { recursive: true, force: true })
+  } catch {
+    // Ignore cleanup errors
+  }
+}
+
 export async function POST(request: NextRequest) {
+  const tempDir = path.join(os.tmpdir(), `pipeline_${Date.now()}`)
+  
   try {
     const body = await request.json()
     const { sessionId, prompt } = body
@@ -111,20 +169,34 @@ export async function POST(request: NextRequest) {
 
     const logs: string[] = []
     const scriptsDir = path.join(process.cwd(), 'scripts')
-    const sessionDir = path.join(UPLOAD_DIR, sessionId)
 
-    // Define folder paths
-    const inputFolder = path.join(sessionDir, 'input')
-    const filteredFolder = path.join(sessionDir, 'filtered')
-    const editedFolder = path.join(sessionDir, 'edited')
-    const debugFolder = path.join(sessionDir, 'debug')
-    const reportFile = path.join(sessionDir, 'filter_report.csv')
-    const promptFile = path.join(sessionDir, 'prompt.txt')
+    // Define local folder paths in temp directory
+    const inputFolder = path.join(tempDir, 'input')
+    const filteredFolder = path.join(tempDir, 'filtered')
+    const editedFolder = path.join(tempDir, 'edited')
+    const debugFolder = path.join(tempDir, 'debug')
+    const reportFile = path.join(tempDir, 'filter_report.csv')
+    const promptFile = path.join(tempDir, 'prompt.txt')
 
-    // Ensure output folders exist
+    // Create temp directories
+    await ensureDir(inputFolder)
     await ensureDir(filteredFolder)
     await ensureDir(editedFolder)
     await ensureDir(debugFolder)
+
+    // Download input images from Blob to local temp
+    logs.push('[INFO] Downloading input images from storage...')
+    const inputCount = await downloadBlobsToFolder(sessionId, 'input', inputFolder)
+    logs.push(`[INFO] Downloaded ${inputCount} images`)
+
+    if (inputCount === 0) {
+      await cleanupTempDir(tempDir)
+      return NextResponse.json({
+        success: false,
+        logs: ['[ERROR] No images found in input folder'],
+        error: 'No images to process',
+      } as PipelineResult)
+    }
 
     // Write prompt to file
     await fs.writeFile(promptFile, prompt, 'utf-8')
@@ -133,21 +205,8 @@ export async function POST(request: NextRequest) {
       OPENAI_API_KEY: process.env.OPENAI_API_KEY,
     }
 
-    // Count input images
-    const inputCount = await countFilesInFolder(inputFolder)
-    logs.push(`[INFO] Found ${inputCount} images in input folder`)
-
-    if (inputCount === 0) {
-      return NextResponse.json({
-        success: false,
-        logs: ['[ERROR] No images found in input folder'],
-        error: 'No images to process',
-      } as PipelineResult)
-    }
-
     // Step 1: Run filter_photos.py
     logs.push('[INFO] Starting filtering pipeline...')
-    logs.push(`[INFO] Source folder: ${inputFolder}`)
     logs.push(`[INFO] Prompt: ${prompt.substring(0, 100)}...`)
 
     const filterResult = await runPythonScript(
@@ -178,6 +237,7 @@ export async function POST(request: NextRequest) {
 
     if (filterResult.exitCode !== 0) {
       logs.push(`[ERROR] Filter script failed with exit code ${filterResult.exitCode}`)
+      await cleanupTempDir(tempDir)
       return NextResponse.json({
         success: false,
         logs,
@@ -221,6 +281,7 @@ export async function POST(request: NextRequest) {
 
     if (editResult.exitCode !== 0) {
       logs.push(`[ERROR] Edit script failed with exit code ${editResult.exitCode}`)
+      await cleanupTempDir(tempDir)
       return NextResponse.json({
         success: false,
         logs,
@@ -229,11 +290,18 @@ export async function POST(request: NextRequest) {
     }
 
     logs.push('[INFO] Editing complete.')
-    logs.push('[SUCCESS] Pipeline completed successfully!')
 
-    // Count output images
-    const editedCount = await countFilesInFolder(editedFolder)
-    const debugCount = await countFilesInFolder(debugFolder)
+    // Upload results back to Blob
+    logs.push('[INFO] Uploading results to storage...')
+    
+    const [uploadedFiltered, uploadedEdited, uploadedDebug] = await Promise.all([
+      uploadFolderToBlob(filteredFolder, sessionId, 'filtered'),
+      uploadFolderToBlob(editedFolder, sessionId, 'edited'),
+      uploadFolderToBlob(debugFolder, sessionId, 'debug'),
+    ])
+
+    logs.push(`[INFO] Uploaded ${uploadedFiltered} filtered, ${uploadedEdited} edited, ${uploadedDebug} debug images`)
+    logs.push('[SUCCESS] Pipeline completed successfully!')
 
     // Parse summary from filter script output
     const parsedSummary = parseSummaryFromLogs(logs)
@@ -241,12 +309,15 @@ export async function POST(request: NextRequest) {
     const summary = {
       input: inputCount,
       filtered: filteredCount,
-      edited: editedCount,
-      debug: debugCount,
+      edited: uploadedEdited,
+      debug: uploadedDebug,
       selected: parsedSummary.selected || filteredCount,
       rejected: parsedSummary.rejected || (inputCount - filteredCount),
       errors: parsedSummary.errors,
     }
+
+    // Cleanup temp directory
+    await cleanupTempDir(tempDir)
 
     return NextResponse.json({
       success: true,
@@ -254,6 +325,7 @@ export async function POST(request: NextRequest) {
       summary,
     } as PipelineResult)
   } catch (error) {
+    await cleanupTempDir(tempDir)
     return NextResponse.json(
       {
         success: false,
