@@ -43,8 +43,6 @@ async function analyzeImage(
   minScore: number = 70
 ): Promise<PhotoDecision> {
   try {
-    console.log(`[v0] Analyzing image: ${filename} with URL: ${imageUrl.substring(0, 100)}...`)
-    
     const result = await generateText({
       model: 'openai/gpt-4o-mini',
       output: Output.object({ schema: PhotoAnalysisSchema }),
@@ -64,14 +62,34 @@ async function analyzeImage(
       maxOutputTokens: 500,
     })
 
-    console.log(`[v0] generateText result:`, JSON.stringify(result, null, 2).substring(0, 500))
-    console.log(`[v0] result.object:`, result.object)
-    console.log(`[v0] result.text:`, result.text)
-
-    const analysis = result.object
+    // AI SDK 6 returns the parsed object in _output, not object
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const analysis = (result as any)._output as z.infer<typeof PhotoAnalysisSchema> | undefined
+    
     if (!analysis) {
-      console.error(`[v0] No analysis object - full result:`, result)
-      throw new Error('No analysis object received')
+      // Fallback: try to parse the text response as JSON
+      if (result.text) {
+        try {
+          const parsed = JSON.parse(result.text)
+          const validated = PhotoAnalysisSchema.parse(parsed)
+          return {
+            filename,
+            keep: validated.keep && validated.promising_score >= minScore,
+            promisingScore: validated.promising_score,
+            hasFaces: validated.has_faces,
+            hasCroppedPeople: validated.has_cropped_people,
+            eyesOpen: validated.eyes_open,
+            compositionQuality: validated.composition_quality,
+            instagramPotential: validated.instagram_potential,
+            confidence: validated.confidence,
+            primaryReason: validated.primary_reason,
+            secondaryNotes: validated.secondary_notes,
+          }
+        } catch {
+          throw new Error('Failed to parse analysis response')
+        }
+      }
+      throw new Error('No analysis received')
     }
 
     const keepValue = analysis.keep && analysis.promising_score >= minScore
