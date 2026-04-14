@@ -63,55 +63,72 @@ Reject photos with:
 
 ## Local Setup Guide (For Non-Technical Users)
 
-### What You Need
+### Quick Start (Easiest Method)
 
-1. **A computer** (Windows, Mac, or Linux)
-2. **Node.js** - A program that runs the tool
-3. **An OpenAI API key** - For the AI photo selection feature
+We've created launcher scripts that handle everything automatically!
 
-### Step-by-Step Installation
-
-#### 1. Install Node.js
+#### Step 1: Install Node.js (One-Time Setup)
 
 1. Go to [https://nodejs.org](https://nodejs.org)
 2. Click the big green button that says "LTS" (Long Term Support)
-3. Run the downloaded installer
-4. Click "Next" through all the steps
-5. Restart your computer after installation
+3. Run the downloaded installer and click "Next" through all steps
+4. **Restart your computer** after installation
 
-#### 2. Download This Project
+#### Step 2: Download This Project
 
-**Option A - Download as ZIP:**
-1. On this GitHub page, click the green "Code" button
-2. Click "Download ZIP"
-3. Extract the ZIP file to a folder (e.g., `Desktop/retiro-running-image-processor`)
+1. On this GitHub page, click the green **"Code"** button
+2. Click **"Download ZIP"**
+3. Extract the ZIP file to a folder (e.g., your Desktop)
 
-**Option B - Using Git (if you have it installed):**
-```bash
-git clone https://github.com/DCRobledo/retiro-running-image-processor.git
-cd retiro-running-image-processor
-```
+#### Step 3: Run the App
 
-#### 3. Get an OpenAI API Key
+- **Windows**: Double-click `start-app.bat`
+- **Mac**: Double-click `start-app.command`
+  - If Mac asks for permission, right-click the file, select "Open", then click "Open" again
+
+The script will:
+1. Check if Node.js is installed
+2. Install dependencies automatically (first time only)
+3. Ask you to add your API keys (first time only)
+4. Start the app and open your browser
+
+#### Step 4: Get Your OpenAI API Key
+
+The first time you run the app, it will ask for your API key:
 
 1. Go to [https://platform.openai.com/api-keys](https://platform.openai.com/api-keys)
 2. Create an account or sign in
 3. Click "Create new secret key"
 4. Copy the key (starts with `sk-...`)
-5. Keep this key safe - you'll need it in the next step
+5. Paste it into the `.env.local` file that opens automatically
+6. Save the file and continue
 
-#### 4. Configure the Project
+That's it! The app will open in your browser at [http://localhost:3000](http://localhost:3000)
 
-1. In the project folder, find the file named `.env.example`
-2. Make a copy of it and rename it to `.env.local`
-3. Open `.env.local` with a text editor (Notepad, TextEdit, etc.)
-4. Replace `your_openai_api_key_here` with your actual OpenAI API key:
+---
+
+### Manual Setup (Alternative Method)
+
+If the launcher scripts don't work, follow these manual steps:
+
+#### 1. Install Node.js
+Same as above - download from [nodejs.org](https://nodejs.org) and install.
+
+#### 2. Download and Extract the Project
+Same as above.
+
+#### 3. Configure API Keys
+
+1. In the project folder, find `.env.example`
+2. Make a copy and rename it to `.env.local`
+3. Open `.env.local` with a text editor
+4. Add your OpenAI API key:
    ```
    OPENAI_API_KEY=sk-your-actual-key-here
    ```
 5. Save the file
 
-#### 5. Install Dependencies
+#### 4. Install Dependencies
 
 1. Open a terminal/command prompt:
    - **Windows**: Press `Win + R`, type `cmd`, press Enter
@@ -120,29 +137,22 @@ cd retiro-running-image-processor
    ```bash
    cd Desktop/retiro-running-image-processor
    ```
-   (adjust the path to where you extracted the project)
-3. Run this command:
+3. Run:
    ```bash
    npm install
    ```
-4. Wait for it to finish (may take a few minutes)
 
-#### 6. Start the Tool
+#### 5. Start the Tool
 
-1. In the same terminal, run:
-   ```bash
-   npm run dev
-   ```
-2. Wait until you see "Ready" in the terminal
-3. Open your web browser and go to: [http://localhost:3000](http://localhost:3000)
+```bash
+npm run dev
+```
 
-#### 7. Use the Tool
+Open [http://localhost:3000](http://localhost:3000) in your browser.
 
-The tool is now running! Follow the use case example above to process your photos.
+**To stop**: Press `Ctrl + C` in the terminal.
 
-**To stop the tool**: Press `Ctrl + C` in the terminal window.
-
-**To start it again later**: Open terminal, navigate to the folder, run `npm run dev`.
+**To start again**: Run `npm run dev` or double-click the launcher script.
 
 ---
 
