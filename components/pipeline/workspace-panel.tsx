@@ -1,12 +1,10 @@
 'use client'
 
-import { useRef, useEffect } from 'react'
 import { usePipelineStore } from '@/lib/store'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
-import { PlayIcon, RefreshCwIcon, DownloadIcon, FileTextIcon, XIcon, UploadIcon } from 'lucide-react'
+import { PlayIcon, RefreshCwIcon, DownloadIcon } from 'lucide-react'
 import { LogsViewer } from './logs-viewer'
-import { ImageUpload } from './image-upload'
 import { cn } from '@/lib/utils'
 
 const statusConfig = {
@@ -28,36 +26,11 @@ export function WorkspacePanel() {
   const {
     status,
     sessionId,
-    promptFile,
-    isDefaultPrompt,
     summary,
     editedImages,
-    loadDefaultPrompt,
-    setPromptFile,
-    clearPromptFile,
     runPipeline,
     refreshPreviews,
   } = usePipelineStore()
-
-  const fileInputRef = useRef<HTMLInputElement>(null)
-
-  // Load the default prompt on mount
-  useEffect(() => {
-    loadDefaultPrompt()
-  }, [loadDefaultPrompt])
-
-  const handlePromptFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (file) {
-      setPromptFile(file)
-      // Reset input so the same file can be re-selected
-      e.target.value = ''
-    }
-  }
-
-  const handleChoosePromptFile = () => {
-    fileInputRef.current?.click()
-  }
 
   const config = statusConfig[status]
   const canRun = status === 'ready' || status === 'success'
@@ -70,102 +43,8 @@ export function WorkspacePanel() {
   }
 
   return (
-    <aside className="flex h-full w-[280px] flex-col border-l border-border bg-card overflow-hidden">
+    <aside className="flex h-full w-[260px] flex-col border-l border-border bg-card overflow-hidden">
       <div className="flex-1 overflow-y-auto">
-        {/* Upload Section */}
-        <div className="p-4">
-          <h3 className="text-sm font-semibold text-foreground">Images</h3>
-          <div className="mt-3">
-            <ImageUpload />
-          </div>
-        </div>
-
-        <Separator />
-
-        {/* Prompt Section */}
-        <div className="p-4">
-        <h3 className="text-sm font-semibold text-foreground">Selection Prompt</h3>
-
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".txt,.md"
-          className="hidden"
-          onChange={handlePromptFileChange}
-          disabled={isRunning}
-        />
-
-        {/* Default prompt indicator */}
-        {isDefaultPrompt && !promptFile && (
-          <div className="mt-3 rounded-md border border-primary/20 bg-primary/5 p-2.5">
-            <div className="flex items-center gap-2">
-              <FileTextIcon className="h-4 w-4 flex-shrink-0 text-primary" />
-              <div className="flex-1 min-w-0">
-                <p className="text-xs font-semibold text-primary">Default prompt active</p>
-                <p className="text-xs text-muted-foreground truncate">photo_filter.md</p>
-              </div>
-            </div>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="mt-2 h-7 w-full justify-start gap-1.5 text-xs text-muted-foreground hover:text-foreground"
-              onClick={handleChoosePromptFile}
-              disabled={isRunning}
-            >
-              <UploadIcon className="h-3 w-3" />
-              Upload custom prompt
-            </Button>
-          </div>
-        )}
-
-        {/* Custom prompt indicator */}
-        {promptFile && (
-          <div className="mt-3 rounded-md border border-border bg-muted/50 p-2.5">
-            <div className="flex items-center gap-2">
-              <FileTextIcon className="h-4 w-4 flex-shrink-0 text-muted-foreground" />
-              <div className="flex-1 min-w-0">
-                <p className="text-xs font-semibold text-foreground">Custom prompt</p>
-                <p className="text-xs text-muted-foreground truncate">{promptFile.name}</p>
-              </div>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-6 w-6 flex-shrink-0"
-                onClick={clearPromptFile}
-                disabled={isRunning}
-                title="Revert to default prompt"
-              >
-                <XIcon className="h-3.5 w-3.5" />
-              </Button>
-            </div>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="mt-2 h-7 w-full justify-start gap-1.5 text-xs text-muted-foreground hover:text-foreground"
-              onClick={handleChoosePromptFile}
-              disabled={isRunning}
-            >
-              <UploadIcon className="h-3 w-3" />
-              Replace prompt file
-            </Button>
-          </div>
-        )}
-
-        {/* No prompt loaded (loading state) */}
-        {!isDefaultPrompt && !promptFile && (
-          <Button
-            variant="outline"
-            className="mt-3 w-full justify-start gap-2"
-            onClick={handleChoosePromptFile}
-            disabled={isRunning}
-          >
-            <FileTextIcon className="h-4 w-4" />
-            Choose prompt file
-          </Button>
-        )}
-        </div>
-
-        <Separator />
 
         {/* Actions Section */}
         <div className="p-4">
@@ -257,11 +136,4 @@ function SummaryCard({ label, value, color, bg }: { label: string; value: number
   )
 }
 
-function SummaryRow({ label, value, color }: { label: string; value: number; color?: string }) {
-  return (
-    <div className="flex items-center justify-between text-sm">
-      <span className={cn('text-muted-foreground', color)}>{label}</span>
-      <span className={cn('font-medium text-foreground', color)}>{value}</span>
-    </div>
-  )
-}
+
