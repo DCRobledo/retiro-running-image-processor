@@ -1,8 +1,10 @@
 'use client'
 
 import { usePipelineStore } from '@/lib/store'
-import { ImageIcon } from 'lucide-react'
+import { ImageIcon, PinIcon, PinOffIcon } from 'lucide-react'
 import Image from 'next/image'
+import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 
 function formatBytes(bytes: number): string {
   if (bytes === 0) return '0 B'
@@ -13,7 +15,9 @@ function formatBytes(bytes: number): string {
 }
 
 export function ImagePreview() {
-  const { selectedImage } = usePipelineStore()
+  const { selectedImage, currentTab, pinnedImages, togglePinnedImage } = usePipelineStore()
+  const isPinned = selectedImage ? pinnedImages.includes(selectedImage.name) : false
+  const canPin = currentTab === 'selected'
 
   if (!selectedImage) {
     return (
@@ -49,12 +53,40 @@ export function ImagePreview() {
       </div>
 
       <div className="border-t border-border bg-card px-6 py-4">
-        <h3 className="text-sm font-medium text-foreground">{selectedImage.name}</h3>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {resolution && <span>{resolution}</span>}
-          {resolution && selectedImage.size > 0 && <span className="mx-2">&#8226;</span>}
-          {selectedImage.size > 0 && <span>{formatBytes(selectedImage.size)}</span>}
-        </p>
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0">
+            <h3 className="truncate text-sm font-medium text-foreground">{selectedImage.name}</h3>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {resolution && <span>{resolution}</span>}
+              {resolution && selectedImage.size > 0 && <span className="mx-2">&#8226;</span>}
+              {selectedImage.size > 0 && <span>{formatBytes(selectedImage.size)}</span>}
+            </p>
+          </div>
+          {canPin && (
+            <Button
+              variant={isPinned ? 'default' : 'outline'}
+              size="sm"
+              className={cn(
+                'flex-shrink-0 gap-1.5',
+                isPinned && 'bg-primary hover:bg-primary/90'
+              )}
+              onClick={() => togglePinnedImage(selectedImage.name)}
+              title={isPinned ? 'Unpin — allow AI filter to decide' : 'Pin — force select, bypass AI filter'}
+            >
+              {isPinned ? (
+                <>
+                  <PinOffIcon className="h-3.5 w-3.5" />
+                  Pinned
+                </>
+              ) : (
+                <>
+                  <PinIcon className="h-3.5 w-3.5" />
+                  Pin
+                </>
+              )}
+            </Button>
+          )}
+        </div>
       </div>
     </div>
   )
