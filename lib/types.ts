@@ -32,6 +32,7 @@ export interface PipelineState {
     rejected: number
     errors: number
   }
+  pinnedImages: string[]
   errorMessage: string | null
   logs: string[]
 }
@@ -43,6 +44,7 @@ export interface PipelineActions {
   clearPromptFile: () => void
   addUploadedImages: (images: ImageFile[]) => void
   clearUploadedImages: () => void
+  togglePinnedImage: (filename: string) => void
   setCurrentTab: (tab: TabType) => void
   setSelectedImage: (image: ImageFile | null) => void
   runPipeline: () => Promise<void>

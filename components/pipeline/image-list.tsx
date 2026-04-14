@@ -3,7 +3,7 @@
 import { cn } from '@/lib/utils'
 import { usePipelineStore } from '@/lib/store'
 import type { ImageFile, TabType } from '@/lib/types'
-import { FileIcon } from 'lucide-react'
+import { FileIcon, PinIcon } from 'lucide-react'
 import { ScrollArea } from '@/components/ui/scroll-area'
 
 const tabLabels: Record<TabType, string> = {
@@ -13,7 +13,7 @@ const tabLabels: Record<TabType, string> = {
 }
 
 export function ImageList() {
-  const { currentTab, uploadedImages, filteredImages, editedImages, selectedImage, setSelectedImage } =
+  const { currentTab, uploadedImages, filteredImages, editedImages, pinnedImages, selectedImage, setSelectedImage, togglePinnedImage } =
     usePipelineStore()
 
   const getImages = (): ImageFile[] => {
@@ -30,37 +30,68 @@ export function ImageList() {
   }
 
   const images = getImages()
+  const showPinControls = currentTab === 'selected'
 
   return (
     <div className="flex h-full w-[280px] flex-col border-r border-border bg-card">
       <div className="border-b border-border px-4 py-4">
         <h2 className="text-xs font-bold tracking-wide text-primary">{tabLabels[currentTab].toUpperCase()}</h2>
+        {showPinControls && pinnedImages.length > 0 && (
+          <p className="mt-1 text-xs text-muted-foreground">
+            {pinnedImages.length} pinned — will bypass AI filter
+          </p>
+        )}
       </div>
 
       <ScrollArea className="flex-1">
         <div className="flex flex-col gap-1 p-2">
           {images.map((image, index) => {
             const isActive = selectedImage?.name === image.name
+            const isPinned = pinnedImages.includes(image.name)
 
             return (
-              <button
+              <div
                 key={image.name}
-                onClick={() => setSelectedImage(image)}
-                style={{
-                  animationDelay: `${index * 30}ms`,
-                }}
+                style={{ animationDelay: `${index * 30}ms` }}
                 className={cn(
-                  'flex items-center gap-3 rounded-md px-3 py-2 text-left transition-all duration-200 animate-fade-in-up',
+                  'group flex items-center gap-2 rounded-md px-3 py-2 transition-all duration-200 animate-fade-in-up',
                   isActive
-                    ? 'bg-primary text-white shadow-md'
-                    : 'text-foreground hover:bg-primary/10'
+                    ? 'bg-primary shadow-md'
+                    : isPinned
+                      ? 'bg-primary/10'
+                      : 'hover:bg-primary/10'
                 )}
               >
-                <FileIcon className={cn('h-4 w-4 flex-shrink-0', isActive ? 'text-white' : 'text-muted-foreground')} />
-                <span className={cn('truncate text-sm font-medium', isActive ? 'text-white' : 'text-foreground')}>
-                  {image.name}
-                </span>
-              </button>
+                <button
+                  className="flex flex-1 items-center gap-2 text-left min-w-0"
+                  onClick={() => setSelectedImage(image)}
+                >
+                  <FileIcon className={cn('h-4 w-4 flex-shrink-0', isActive ? 'text-white' : 'text-muted-foreground')} />
+                  <span className={cn('truncate text-sm font-medium', isActive ? 'text-white' : 'text-foreground')}>
+                    {image.name}
+                  </span>
+                </button>
+
+                {showPinControls && (
+                  <button
+                    onClick={(e) => { e.stopPropagation(); togglePinnedImage(image.name) }}
+                    title={isPinned ? 'Unpin — allow AI filter' : 'Pin — bypass AI filter'}
+                    className={cn(
+                      'flex-shrink-0 rounded p-0.5 transition-all',
+                      isPinned
+                        ? 'text-primary opacity-100'
+                        : isActive
+                          ? 'text-white/70 opacity-100 hover:text-white'
+                          : 'text-muted-foreground opacity-0 group-hover:opacity-100 hover:text-primary'
+                    )}
+                  >
+                    <PinIcon className={cn('h-3.5 w-3.5', 
+                      isActive && isPinned && 'fill-white',
+                      !isActive && isPinned && 'fill-primary',
+                    )} />
+                  </button>
+                )}
+              </div>
             )
           })}
 
