@@ -410,8 +410,12 @@ function computeSquareCrop(
   return crop
 }
 
-// Keep your current preset. It is already close to the Python version.
-// Exact pixel parity is not guaranteed because Python uses PIL.ImageEnhance.
+// Warm cinematic / golden hour filter inspired by Retiro Running's Instagram aesthetic
+// - Warm color temperature with golden tones
+// - Lifted/faded blacks (film-like quality)
+// - Orange/teal color grading (warm highlights, cooler shadows)
+// - Subtle vignette for focus
+// - Good contrast without being harsh
 async function applyRealisticPreset(imageBuffer: Buffer): Promise<Buffer> {
   const image = sharp(imageBuffer)
   const metadata = await image.metadata()
@@ -430,6 +434,21 @@ async function applyRealisticPreset(imageBuffer: Buffer): Promise<Buffer> {
   const cy = height / 2
   const maxDist = Math.sqrt(cx * cx + cy * cy)
 
+  // Filter parameters for warm afternoon sunset look
+  const BRIGHTNESS = 1.04           // Slight brightness boost
+  const CONTRAST = 1.10             // Good contrast
+  const SATURATION = 1.12           // Boost saturation for sunset warmth
+  const LIFT_BLACKS = 10            // Lift shadows for film look (0-255 scale)
+  const WARM_SHIFT_R = 1.12         // Strong red channel boost for sunset
+  const WARM_SHIFT_G = 1.04         // Slight green/yellow boost for golden tones
+  const COOL_SHIFT_B = 0.88         // Stronger blue reduction for warmth
+  const SHADOW_TEAL_THRESHOLD = 80  // Below this luminance, add teal
+  const SHADOW_TEAL_STRENGTH = 0.05 // Subtle teal in shadows
+  const HIGHLIGHT_WARMTH = 0.08     // Strong warmth in highlights (sunset glow)
+  const HIGHLIGHT_ORANGE = 0.03     // Add orange to highlights
+  const VIGNETTE_STRENGTH = 0.35    // Strong vignette for dramatic focus
+  const VIGNETTE_POWER = 1.4        // Softer falloff for natural look
+
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const idx = (y * width + x) * channels
@@ -438,30 +457,60 @@ async function applyRealisticPreset(imageBuffer: Buffer): Promise<Buffer> {
       let g = pixels[idx + 1]
       let b = pixels[idx + 2]
 
-      r = r * 1.07
-      g = g * 1.07
-      b = b * 1.07
+      // 1. Lift blacks (raise the floor) - creates film-like faded look
+      r = r + LIFT_BLACKS * (1 - r / 255)
+      g = g + LIFT_BLACKS * (1 - g / 255)
+      b = b + LIFT_BLACKS * (1 - b / 255)
 
-      r = (r - 128) * 1.08 + 128
-      g = (g - 128) * 1.08 + 128
-      b = (b - 128) * 1.08 + 128
+      // 2. Apply brightness
+      r = r * BRIGHTNESS
+      g = g * BRIGHTNESS
+      b = b * BRIGHTNESS
 
+      // 3. Apply contrast (around lifted midpoint)
+      const midpoint = 128 + LIFT_BLACKS / 2
+      r = (r - midpoint) * CONTRAST + midpoint
+      g = (g - midpoint) * CONTRAST + midpoint
+      b = (b - midpoint) * CONTRAST + midpoint
+
+      // 4. Apply saturation
       const gray = 0.299 * r + 0.587 * g + 0.114 * b
-      r = gray + (r - gray) * 1.06
-      g = gray + (g - gray) * 1.06
-      b = gray + (b - gray) * 1.06
+      r = gray + (r - gray) * SATURATION
+      g = gray + (g - gray) * SATURATION
+      b = gray + (b - gray) * SATURATION
 
-      r = r * 1.03
-      b = b * 0.99
+      // 5. Warm color grading - orange/teal split toning
+      // Warm up highlights with sunset orange glow
+      if (gray > 128) {
+        const highlightFactor = (gray - 128) / 127
+        r = r + (255 - r) * highlightFactor * HIGHLIGHT_WARMTH
+        // Add orange tint to highlights (boost red, slight green for orange)
+        r = r + (255 - r) * highlightFactor * HIGHLIGHT_ORANGE
+        g = g + (200 - g) * highlightFactor * HIGHLIGHT_ORANGE * 0.5
+      }
 
+      // Add teal to shadows
+      if (gray < SHADOW_TEAL_THRESHOLD) {
+        const shadowFactor = (SHADOW_TEAL_THRESHOLD - gray) / SHADOW_TEAL_THRESHOLD
+        g = g + (128 - g) * shadowFactor * SHADOW_TEAL_STRENGTH
+        b = b + (140 - b) * shadowFactor * SHADOW_TEAL_STRENGTH
+      }
+
+      // 6. Overall warm shift
+      r = r * WARM_SHIFT_R
+      g = g * WARM_SHIFT_G
+      b = b * COOL_SHIFT_B
+
+      // 7. Vignette effect
       const dist = Math.sqrt((x - cx) ** 2 + (y - cy) ** 2)
-      let vignette = 1.0 - 0.10 * Math.pow(dist / maxDist, 1.8)
-      vignette = Math.max(0.90, Math.min(1.0, vignette))
+      let vignette = 1.0 - VIGNETTE_STRENGTH * Math.pow(dist / maxDist, VIGNETTE_POWER)
+      vignette = Math.max(1.0 - VIGNETTE_STRENGTH, Math.min(1.0, vignette))
 
       r = r * vignette
       g = g * vignette
       b = b * vignette
 
+      // Clamp and store
       pixels[idx] = Math.max(0, Math.min(255, Math.round(r)))
       pixels[idx + 1] = Math.max(0, Math.min(255, Math.round(g)))
       pixels[idx + 2] = Math.max(0, Math.min(255, Math.round(b)))
