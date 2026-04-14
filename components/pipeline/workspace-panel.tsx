@@ -1,10 +1,10 @@
 'use client'
 
-import { useRef } from 'react'
+import { useRef, useEffect } from 'react'
 import { usePipelineStore } from '@/lib/store'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
-import { PlayIcon, RefreshCwIcon, DownloadIcon, FileTextIcon, XIcon } from 'lucide-react'
+import { PlayIcon, RefreshCwIcon, DownloadIcon, FileTextIcon, XIcon, UploadIcon } from 'lucide-react'
 import { LogsViewer } from './logs-viewer'
 import { ImageUpload } from './image-upload'
 import { cn } from '@/lib/utils'
@@ -29,8 +29,10 @@ export function WorkspacePanel() {
     status,
     sessionId,
     promptFile,
+    isDefaultPrompt,
     summary,
     editedImages,
+    loadDefaultPrompt,
     setPromptFile,
     clearPromptFile,
     runPipeline,
@@ -39,10 +41,17 @@ export function WorkspacePanel() {
 
   const fileInputRef = useRef<HTMLInputElement>(null)
 
+  // Load the default prompt on mount
+  useEffect(() => {
+    loadDefaultPrompt()
+  }, [loadDefaultPrompt])
+
   const handlePromptFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (file) {
       setPromptFile(file)
+      // Reset input so the same file can be re-selected
+      e.target.value = ''
     }
   }
 
@@ -75,10 +84,7 @@ export function WorkspacePanel() {
       {/* Prompt Section */}
       <div className="p-4">
         <h3 className="text-sm font-semibold text-foreground">Selection Prompt</h3>
-        <p className="mt-1 text-xs text-muted-foreground">
-          Upload a text file with selection criteria
-        </p>
-        
+
         <input
           ref={fileInputRef}
           type="file"
@@ -87,22 +93,65 @@ export function WorkspacePanel() {
           onChange={handlePromptFileChange}
           disabled={isRunning}
         />
-        
-        {promptFile ? (
-          <div className="mt-3 flex items-center gap-2 rounded-md border border-border bg-muted/50 p-2">
-            <FileTextIcon className="h-4 w-4 text-muted-foreground" />
-            <span className="flex-1 truncate text-sm text-foreground">{promptFile.name}</span>
+
+        {/* Default prompt indicator */}
+        {isDefaultPrompt && !promptFile && (
+          <div className="mt-3 rounded-md border border-primary/20 bg-primary/5 p-2.5">
+            <div className="flex items-center gap-2">
+              <FileTextIcon className="h-4 w-4 flex-shrink-0 text-primary" />
+              <div className="flex-1 min-w-0">
+                <p className="text-xs font-semibold text-primary">Default prompt active</p>
+                <p className="text-xs text-muted-foreground truncate">photo_filter.md</p>
+              </div>
+            </div>
             <Button
               variant="ghost"
-              size="icon"
-              className="h-6 w-6"
-              onClick={clearPromptFile}
+              size="sm"
+              className="mt-2 h-7 w-full justify-start gap-1.5 text-xs text-muted-foreground hover:text-foreground"
+              onClick={handleChoosePromptFile}
               disabled={isRunning}
             >
-              <XIcon className="h-4 w-4" />
+              <UploadIcon className="h-3 w-3" />
+              Upload custom prompt
             </Button>
           </div>
-        ) : (
+        )}
+
+        {/* Custom prompt indicator */}
+        {promptFile && (
+          <div className="mt-3 rounded-md border border-border bg-muted/50 p-2.5">
+            <div className="flex items-center gap-2">
+              <FileTextIcon className="h-4 w-4 flex-shrink-0 text-muted-foreground" />
+              <div className="flex-1 min-w-0">
+                <p className="text-xs font-semibold text-foreground">Custom prompt</p>
+                <p className="text-xs text-muted-foreground truncate">{promptFile.name}</p>
+              </div>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-6 w-6 flex-shrink-0"
+                onClick={clearPromptFile}
+                disabled={isRunning}
+                title="Revert to default prompt"
+              >
+                <XIcon className="h-3.5 w-3.5" />
+              </Button>
+            </div>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="mt-2 h-7 w-full justify-start gap-1.5 text-xs text-muted-foreground hover:text-foreground"
+              onClick={handleChoosePromptFile}
+              disabled={isRunning}
+            >
+              <UploadIcon className="h-3 w-3" />
+              Replace prompt file
+            </Button>
+          </div>
+        )}
+
+        {/* No prompt loaded (loading state) */}
+        {!isDefaultPrompt && !promptFile && (
           <Button
             variant="outline"
             className="mt-3 w-full justify-start gap-2"
