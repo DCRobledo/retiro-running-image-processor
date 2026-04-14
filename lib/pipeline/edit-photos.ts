@@ -434,19 +434,20 @@ async function applyRealisticPreset(imageBuffer: Buffer): Promise<Buffer> {
   const cy = height / 2
   const maxDist = Math.sqrt(cx * cx + cy * cy)
 
-  // Filter parameters for warm cinematic look
-  const BRIGHTNESS = 1.05           // Slight brightness boost
-  const CONTRAST = 1.12             // Good contrast
-  const SATURATION = 1.08           // Moderate saturation boost
-  const LIFT_BLACKS = 12            // Lift shadows for film look (0-255 scale)
-  const WARM_SHIFT_R = 1.06         // Red channel boost for warmth
-  const WARM_SHIFT_G = 1.02         // Slight green boost
-  const COOL_SHIFT_B = 0.94         // Blue reduction for warmth
-  const SHADOW_TEAL_THRESHOLD = 100 // Below this luminance, add teal
-  const SHADOW_TEAL_STRENGTH = 0.08 // How much teal to add to shadows
-  const HIGHLIGHT_WARMTH = 0.04     // Extra warmth in highlights
-  const VIGNETTE_STRENGTH = 0.18    // Vignette intensity
-  const VIGNETTE_POWER = 1.6        // Vignette falloff curve
+  // Filter parameters for warm afternoon sunset look
+  const BRIGHTNESS = 1.04           // Slight brightness boost
+  const CONTRAST = 1.10             // Good contrast
+  const SATURATION = 1.12           // Boost saturation for sunset warmth
+  const LIFT_BLACKS = 10            // Lift shadows for film look (0-255 scale)
+  const WARM_SHIFT_R = 1.12         // Strong red channel boost for sunset
+  const WARM_SHIFT_G = 1.04         // Slight green/yellow boost for golden tones
+  const COOL_SHIFT_B = 0.88         // Stronger blue reduction for warmth
+  const SHADOW_TEAL_THRESHOLD = 80  // Below this luminance, add teal
+  const SHADOW_TEAL_STRENGTH = 0.05 // Subtle teal in shadows
+  const HIGHLIGHT_WARMTH = 0.08     // Strong warmth in highlights (sunset glow)
+  const HIGHLIGHT_ORANGE = 0.03     // Add orange to highlights
+  const VIGNETTE_STRENGTH = 0.35    // Strong vignette for dramatic focus
+  const VIGNETTE_POWER = 1.4        // Softer falloff for natural look
 
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
@@ -479,10 +480,13 @@ async function applyRealisticPreset(imageBuffer: Buffer): Promise<Buffer> {
       b = gray + (b - gray) * SATURATION
 
       // 5. Warm color grading - orange/teal split toning
-      // Warm up highlights
+      // Warm up highlights with sunset orange glow
       if (gray > 128) {
         const highlightFactor = (gray - 128) / 127
         r = r + (255 - r) * highlightFactor * HIGHLIGHT_WARMTH
+        // Add orange tint to highlights (boost red, slight green for orange)
+        r = r + (255 - r) * highlightFactor * HIGHLIGHT_ORANGE
+        g = g + (200 - g) * highlightFactor * HIGHLIGHT_ORANGE * 0.5
       }
 
       // Add teal to shadows
