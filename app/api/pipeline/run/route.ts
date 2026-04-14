@@ -27,7 +27,7 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json()
-    const { sessionId, prompt } = body
+    const { sessionId, prompt, pinnedImages = [] } = body
 
     if (!sessionId || !prompt) {
       return NextResponse.json(
@@ -35,6 +35,8 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       )
     }
+
+    const pinnedSet = new Set<string>(pinnedImages as string[])
 
     // Step 1: Get input images from Blob storage
     logs.push('[INFO] Fetching input images from storage...')
@@ -65,12 +67,19 @@ export async function POST(request: NextRequest) {
       } as PipelineResult)
     }
 
-    // Step 2: Run AI-powered filtering
+    // Step 2: Run AI-powered filtering (skip pinned images)
+    const imagesToFilter = inputImages.filter((img) => !pinnedSet.has(img.filename))
+    const pinnedImageFiles = inputImages.filter((img) => pinnedSet.has(img.filename))
+
+    if (pinnedImageFiles.length > 0) {
+      logs.push(`[INFO] Bypassing filter for ${pinnedImageFiles.length} pinned image(s): ${pinnedImageFiles.map((i) => i.filename).join(', ')}`)
+    }
+
     logs.push('[INFO] Starting filtering pipeline...')
     logs.push(`[INFO] Prompt: ${prompt.substring(0, 100)}...`)
 
     const filterResult = await filterPhotos(
-      inputImages,
+      imagesToFilter,
       prompt,
       70,
       (message) => logs.push(`[FILTER] ${message}`)
@@ -79,11 +88,15 @@ export async function POST(request: NextRequest) {
     logs.push('[INFO] Filtering complete.')
     logs.push(`[INFO] Selected: ${filterResult.selected}, Rejected: ${filterResult.rejected}, Errors: ${filterResult.errors}`)
 
-    // Get the images that passed the filter
-    const selectedImages = filterResult.decisions
+    // Merge pinned images with AI-selected images (deduplicated)
+    const aiSelectedImages = filterResult.decisions
       .filter((d) => d.keep && !d.error)
       .map((d) => inputImages.find((img) => img.filename === d.filename)!)
       .filter(Boolean)
+
+    const selectedFilenames = new Set(aiSelectedImages.map((i) => i.filename))
+    const extraPinned = pinnedImageFiles.filter((img) => !selectedFilenames.has(img.filename))
+    const selectedImages = [...aiSelectedImages, ...extraPinned]
 
     if (selectedImages.length === 0) {
       logs.push('[WARN] No images passed the filter')
