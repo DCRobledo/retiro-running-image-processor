@@ -4,6 +4,7 @@ import { Sidebar } from '@/components/pipeline/sidebar'
 import { ImageList } from '@/components/pipeline/image-list'
 import { ImagePreview } from '@/components/pipeline/image-preview'
 import { WorkspacePanel } from '@/components/pipeline/workspace-panel'
+import { PipelineResultModal } from '@/components/pipeline/pipeline-result-modal'
 
 export default function Home() {
   return (
@@ -12,6 +13,7 @@ export default function Home() {
       <ImageList />
       <ImagePreview />
       <WorkspacePanel />
+      <PipelineResultModal />
     </div>
   )
 }
