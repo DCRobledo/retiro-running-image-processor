@@ -171,6 +171,9 @@ export const usePipelineStore = create<PipelineState & PipelineActions>((set, ge
       case 'edited':
         images = state.editedImages
         break
+      case 'debug':
+        images = state.debugImages
+        break
     }
 
     set({
