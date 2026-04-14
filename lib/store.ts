@@ -17,6 +17,7 @@ const initialState: PipelineState = {
   filteredImages: [],
   editedImages: [],
   debugImages: [],
+  pinnedImages: [],
   currentTab: 'selected',
   selectedImage: null,
   summary: {
@@ -112,6 +113,16 @@ export const usePipelineStore = create<PipelineState & PipelineActions>((set, ge
     })
   },
 
+  togglePinnedImage: (filename: string) => {
+    const { pinnedImages } = get()
+    const isPinned = pinnedImages.includes(filename)
+    set({
+      pinnedImages: isPinned
+        ? pinnedImages.filter((f) => f !== filename)
+        : [...pinnedImages, filename],
+    })
+  },
+
   addUploadedImages: (images: ImageFile[]) => {
     const { uploadedImages, promptContent, sessionId } = get()
     const newImages = [...uploadedImages, ...images]
@@ -173,7 +184,7 @@ export const usePipelineStore = create<PipelineState & PipelineActions>((set, ge
   },
 
   runPipeline: async () => {
-    const { sessionId, promptContent, uploadedImages } = get()
+    const { sessionId, promptContent, uploadedImages, pinnedImages } = get()
     if (!sessionId || !promptContent || uploadedImages.length === 0) return
 
     set({ status: 'running', logs: [], errorMessage: null })
@@ -182,7 +193,7 @@ export const usePipelineStore = create<PipelineState & PipelineActions>((set, ge
       const response = await fetch('/api/pipeline/run', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sessionId, prompt: promptContent }),
+        body: JSON.stringify({ sessionId, prompt: promptContent, pinnedImages }),
       })
 
       const result = await response.json()
