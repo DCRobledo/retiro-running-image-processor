@@ -10,10 +10,11 @@ const tabLabels: Record<TabType, string> = {
   selected: 'Uploaded Images',
   filtered: 'Filtered Images',
   edited: 'Edited Images',
+  debug: 'Debug Images',
 }
 
 export function ImageList() {
-  const { currentTab, uploadedImages, filteredImages, editedImages, pinnedImages, selectedImage, setSelectedImage, togglePinnedImage } =
+  const { currentTab, uploadedImages, filteredImages, editedImages, debugImages, pinnedImages, selectedImage, setSelectedImage, togglePinnedImage } =
     usePipelineStore()
 
   const getImages = (): ImageFile[] => {
@@ -24,6 +25,8 @@ export function ImageList() {
         return filteredImages
       case 'edited':
         return editedImages
+      case 'debug':
+        return debugImages
       default:
         return []
     }
@@ -31,11 +34,15 @@ export function ImageList() {
 
   const images = getImages()
   const showPinControls = currentTab === 'selected'
+  const isDebugTab = currentTab === 'debug'
 
   return (
     <div className="flex h-full w-[280px] flex-col border-r border-border bg-card">
       <div className="border-b border-border px-4 py-4">
-        <h2 className="text-xs font-bold tracking-wide text-primary">{tabLabels[currentTab].toUpperCase()}</h2>
+        <h2 className={cn('text-xs font-bold tracking-wide', isDebugTab ? 'text-amber-500' : 'text-primary')}>{tabLabels[currentTab].toUpperCase()}</h2>
+        {isDebugTab && (
+          <p className="mt-1 text-xs text-muted-foreground">Raw output before post-processing</p>
+        )}
         {showPinControls && pinnedImages.length > 0 && (
           <p className="mt-1 text-xs text-muted-foreground">
             {pinnedImages.length} pinned — will bypass AI filter
@@ -56,10 +63,10 @@ export function ImageList() {
                 className={cn(
                   'group flex items-center gap-2 rounded-md px-3 py-2 transition-all duration-200 animate-fade-in-up',
                   isActive
-                    ? 'bg-primary shadow-md'
+                    ? isDebugTab ? 'bg-amber-500 shadow-md' : 'bg-primary shadow-md'
                     : isPinned
                       ? 'bg-primary/10'
-                      : 'hover:bg-primary/10'
+                      : isDebugTab ? 'hover:bg-amber-50' : 'hover:bg-primary/10'
                 )}
               >
                 <button
