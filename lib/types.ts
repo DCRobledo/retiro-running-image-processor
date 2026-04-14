@@ -16,6 +16,7 @@ export interface PipelineState {
   sessionId: string | null
   promptFile: File | null
   promptContent: string
+  isDefaultPrompt: boolean
   uploadedImages: ImageFile[]
   filteredImages: ImageFile[]
   editedImages: ImageFile[]
@@ -37,6 +38,7 @@ export interface PipelineState {
 
 export interface PipelineActions {
   setSessionId: (id: string) => void
+  loadDefaultPrompt: () => Promise<void>
   setPromptFile: (file: File) => void
   clearPromptFile: () => void
   addUploadedImages: (images: ImageFile[]) => void
