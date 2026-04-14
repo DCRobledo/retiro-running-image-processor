@@ -5,6 +5,7 @@ import { usePipelineStore } from '@/lib/store'
 import { Button } from '@/components/ui/button'
 import { UploadIcon, XIcon, ImageIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import Image from 'next/image'
 
 export function ImageUpload() {
   const { sessionId, uploadedImages, addUploadedImages, clearUploadedImages, setSessionId } = usePipelineStore()
@@ -97,24 +98,46 @@ export function ImageUpload() {
 
   if (uploadedImages.length > 0) {
     return (
-      <div className="rounded-lg border border-border bg-background p-3">
-        <div className="flex items-center justify-between">
+      <div className="rounded-lg border border-primary/20 bg-gradient-to-br from-primary/5 to-transparent p-3">
+        <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2">
-            <ImageIcon className="h-4 w-4 text-muted-foreground" />
-            <span className="text-sm text-foreground">
+            <ImageIcon className="h-4 w-4 text-primary" />
+            <span className="text-sm font-medium text-foreground">
               {uploadedImages.length} image{uploadedImages.length !== 1 ? 's' : ''} uploaded
             </span>
           </div>
           <Button
             variant="ghost"
             size="sm"
-            className="h-7 px-2 text-muted-foreground hover:text-destructive"
+            className="h-6 px-2 text-muted-foreground hover:text-destructive"
             onClick={clearUploadedImages}
           >
-            <XIcon className="h-4 w-4" />
-            <span className="sr-only">Clear images</span>
+            <XIcon className="h-3.5 w-3.5" />
           </Button>
         </div>
+
+        {/* Thumbnail grid */}
+        <div className="mb-3 grid grid-cols-3 gap-2">
+          {uploadedImages.slice(0, 6).map((image) => (
+            <div key={image.name} className="relative aspect-square overflow-hidden rounded-md border border-primary/20 bg-muted">
+              {image.url && (
+                <Image
+                  src={image.url}
+                  alt={image.name}
+                  fill
+                  className="object-cover"
+                  sizes="80px"
+                />
+              )}
+            </div>
+          ))}
+          {uploadedImages.length > 6 && (
+            <div className="relative aspect-square flex items-center justify-center rounded-md border border-primary/20 bg-muted">
+              <span className="text-xs font-medium text-muted-foreground">+{uploadedImages.length - 6}</span>
+            </div>
+          )}
+        </div>
+
         <input
           ref={addMoreInputRef}
           type="file"
@@ -127,11 +150,11 @@ export function ImageUpload() {
         <Button
           variant="outline"
           size="sm"
-          className="mt-2 w-full"
+          className="w-full"
           disabled={isUploading}
           onClick={handleAddMoreClick}
         >
-          {isUploading ? 'Uploading...' : 'Add more images'}
+          {isUploading ? 'Uploading...' : '+ Add more images'}
         </Button>
       </div>
     )
@@ -144,10 +167,10 @@ export function ImageUpload() {
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       className={cn(
-        'flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed p-6 transition-colors',
+        'flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed p-8 transition-all duration-200',
         isDragging
-          ? 'border-primary bg-primary/5'
-          : 'border-border bg-background hover:border-primary/50 hover:bg-muted/50',
+          ? 'border-primary bg-primary/10 scale-105'
+          : 'border-primary/30 bg-primary/5 hover:border-primary/50 hover:bg-primary/10',
         isUploading && 'pointer-events-none opacity-50'
       )}
     >
@@ -160,11 +183,13 @@ export function ImageUpload() {
         onChange={handleInputChange}
         disabled={isUploading}
       />
-      <UploadIcon className="h-8 w-8 text-muted-foreground" />
-      <p className="mt-2 text-sm font-medium text-foreground">
-        {isUploading ? 'Uploading...' : 'Drop images here'}
+      <div className={cn('rounded-full p-3 transition-colors', isDragging ? 'bg-primary' : 'bg-primary/20')}>
+        <UploadIcon className={cn('h-6 w-6 transition-colors', isDragging ? 'text-white' : 'text-primary')} />
+      </div>
+      <p className="mt-3 text-sm font-semibold text-foreground">
+        {isUploading ? 'Uploading images...' : 'Drop images here to upload'}
       </p>
-      <p className="mt-1 text-xs text-muted-foreground">or click to browse</p>
+      <p className="mt-1 text-xs text-muted-foreground">or click to browse from your computer</p>
     </div>
   )
 }
