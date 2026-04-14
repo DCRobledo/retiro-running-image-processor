@@ -85,7 +85,10 @@ export function ImageList() {
                           : 'text-muted-foreground opacity-0 group-hover:opacity-100 hover:text-primary'
                     )}
                   >
-                    <PinIcon className={cn('h-3.5 w-3.5', isPinned && !isActive && 'fill-primary')} />
+                    <PinIcon className={cn('h-3.5 w-3.5', 
+                      isActive && isPinned && 'fill-white',
+                      !isActive && isPinned && 'fill-primary',
+                    )} />
                   </button>
                 )}
               </div>
