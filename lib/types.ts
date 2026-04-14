@@ -9,7 +9,7 @@ export interface ImageFile {
 
 export type PipelineStatus = 'setup' | 'prompt-required' | 'ready' | 'running' | 'success' | 'error'
 
-export type TabType = 'selected' | 'filtered' | 'edited'
+export type TabType = 'selected' | 'filtered' | 'edited' | 'debug'
 
 export interface PipelineState {
   status: PipelineStatus
