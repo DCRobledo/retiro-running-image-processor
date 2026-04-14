@@ -12,6 +12,7 @@ const initialState: PipelineState = {
   sessionId: null,
   promptFile: null,
   promptContent: '',
+  isDefaultPrompt: false,
   uploadedImages: [],
   filteredImages: [],
   editedImages: [],
@@ -51,6 +52,24 @@ export const usePipelineStore = create<PipelineState & PipelineActions>((set, ge
     set({ sessionId: id })
   },
 
+  loadDefaultPrompt: async () => {
+    try {
+      const response = await fetch('/api/prompt/default')
+      if (!response.ok) return
+      const { content } = await response.json()
+      const { uploadedImages } = get()
+      const hasImages = uploadedImages.length > 0
+      set({
+        promptFile: null,
+        promptContent: content,
+        isDefaultPrompt: true,
+        status: calculateStatus(hasImages, content.trim().length > 0, 'setup'),
+      })
+    } catch {
+      // Silently fail — user can still upload a custom prompt
+    }
+  },
+
   setPromptFile: async (file: File) => {
     const { uploadedImages } = get()
     const hasImages = uploadedImages.length > 0
@@ -61,16 +80,34 @@ export const usePipelineStore = create<PipelineState & PipelineActions>((set, ge
     set({
       promptFile: file,
       promptContent: content,
+      isDefaultPrompt: false,
       status: calculateStatus(hasImages, content.trim().length > 0, 'setup'),
     })
   },
 
-  clearPromptFile: () => {
+  clearPromptFile: async () => {
+    // When clearing a custom prompt, fall back to the default
     const { uploadedImages } = get()
     const hasImages = uploadedImages.length > 0
+    try {
+      const response = await fetch('/api/prompt/default')
+      if (response.ok) {
+        const { content } = await response.json()
+        set({
+          promptFile: null,
+          promptContent: content,
+          isDefaultPrompt: true,
+          status: calculateStatus(hasImages, content.trim().length > 0, 'setup'),
+        })
+        return
+      }
+    } catch {
+      // Fall through to clearing
+    }
     set({
       promptFile: null,
       promptContent: '',
+      isDefaultPrompt: false,
       status: calculateStatus(hasImages, false, 'setup'),
     })
   },
