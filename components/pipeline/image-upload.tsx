@@ -16,9 +16,12 @@ export function ImageUpload() {
 
   const handleFiles = useCallback(
     async (files: FileList | File[]) => {
-      const imageFiles = Array.from(files).filter((file) =>
-        file.type.startsWith('image/')
-      )
+      const imageFiles = Array.from(files).filter((file) => {
+        if (file.type.startsWith('image/')) return true
+        // Chrome/Edge on Windows often report an empty type for HEIC/HEIF —
+        // fall back to extension so we don't silently drop iPhone photos.
+        return /\.(heic|heif)$/i.test(file.name)
+      })
 
       if (imageFiles.length === 0) return
 
@@ -32,9 +35,34 @@ export function ImageUpload() {
           setSessionId(currentSessionId)
         }
 
+        const processedFiles = await Promise.all(
+          imageFiles.map(async (file) => {
+            const isHeic =
+              /\.(heic|heif)$/i.test(file.name) ||
+              file.type === 'image/heic' ||
+              file.type === 'image/heif'
+            if (!isHeic) return file
+
+            // sharp on the server isn't built with libheif, and next/image can't
+            // render HEIC, so convert to JPEG in the browser before upload.
+            const { default: heic2any } = await import('heic2any')
+            const converted = await heic2any({
+              blob: file,
+              toType: 'image/jpeg',
+              quality: 0.92,
+            })
+            const jpegBlob = Array.isArray(converted) ? converted[0] : converted
+            const jpegName = file.name.replace(/\.(heic|heif)$/i, '.jpg')
+            return new File([jpegBlob], jpegName, {
+              type: 'image/jpeg',
+              lastModified: file.lastModified,
+            })
+          })
+        )
+
         const formData = new FormData()
         formData.append('sessionId', currentSessionId)
-        imageFiles.forEach((file) => {
+        processedFiles.forEach((file) => {
           formData.append('files', file)
         })
 
@@ -142,7 +170,7 @@ export function ImageUpload() {
           ref={addMoreInputRef}
           type="file"
           multiple
-          accept="image/*"
+          accept="image/*,.heic,.heif"
           className="hidden"
           onChange={handleInputChange}
           disabled={isUploading}

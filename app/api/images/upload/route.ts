@@ -30,8 +30,9 @@ export async function POST(request: NextRequest) {
     const uploadedImages: ImageFile[] = []
 
     for (const file of files) {
-      if (!file.type.startsWith('image/')) {
-        console.log('[Upload] Skipping non-image file:', file.name)
+      const looksLikeImageByExt = /\.(jpe?g|png|gif|webp|bmp|tiff?|heic|heif)$/i.test(file.name)
+      if (!file.type.startsWith('image/') && !looksLikeImageByExt) {
+        console.log('[Upload] Skipping non-image file:', file.name, 'type=', file.type)
         continue
       }
 
