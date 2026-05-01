@@ -45,13 +45,12 @@ export function ImageUpload() {
 
             // sharp on the server isn't built with libheif, and next/image can't
             // render HEIC, so convert to JPEG in the browser before upload.
-            const { default: heic2any } = await import('heic2any')
-            const converted = await heic2any({
+            const { heicTo } = await import('heic-to')
+            const jpegBlob = await heicTo({
               blob: file,
-              toType: 'image/jpeg',
+              type: 'image/jpeg',
               quality: 0.92,
             })
-            const jpegBlob = Array.isArray(converted) ? converted[0] : converted
             const jpegName = file.name.replace(/\.(heic|heif)$/i, '.jpg')
             return new File([jpegBlob], jpegName, {
               type: 'image/jpeg',
