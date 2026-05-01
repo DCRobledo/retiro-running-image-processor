@@ -9,6 +9,7 @@ export async function POST(request: NextRequest) {
     const formData = await request.formData()
     const sessionId = formData.get('sessionId') as string
     const files = formData.getAll('files') as File[]
+    const takenAtValues = formData.getAll('takenAt') as string[]
 
     console.log('[Upload] Session ID:', sessionId)
     console.log('[Upload] Files received:', files.length)
@@ -29,7 +30,8 @@ export async function POST(request: NextRequest) {
 
     const uploadedImages: ImageFile[] = []
 
-    for (const file of files) {
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i]
       const looksLikeImageByExt = /\.(jpe?g|png|gif|webp|bmp|tiff?|heic|heif)$/i.test(file.name)
       if (!file.type.startsWith('image/') && !looksLikeImageByExt) {
         console.log('[Upload] Skipping non-image file:', file.name, 'type=', file.type)
@@ -38,7 +40,7 @@ export async function POST(request: NextRequest) {
 
       const fileName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_')
       const pathname = `${sessionId}/input/${fileName}`
-      
+
       console.log('[Upload] Uploading file:', fileName, 'to path:', pathname)
 
       const blob = await put(pathname, file, {
@@ -46,6 +48,18 @@ export async function POST(request: NextRequest) {
       })
 
       console.log('[Upload] File uploaded successfully:', blob.url)
+
+      // Persist takenAt as a sidecar so the download route can group by run-day.
+      // The sharp-based edit pipeline strips EXIF, so we cannot rely on the
+      // edited blob retaining DateTimeOriginal — we read it client-side and
+      // store it here, keyed by sanitized filename.
+      const takenAt = takenAtValues[i] ?? ''
+      const metaPath = `${sessionId}/meta/${fileName}.json`
+      await put(metaPath, JSON.stringify({ takenAt: takenAt || null }), {
+        access: 'public',
+        contentType: 'application/json',
+        allowOverwrite: true,
+      })
 
       uploadedImages.push({
         name: fileName,

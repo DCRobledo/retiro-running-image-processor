@@ -35,13 +35,31 @@ export function ImageUpload() {
           setSessionId(currentSessionId)
         }
 
+        const { default: exifr } = await import('exifr')
+
         const processedFiles = await Promise.all(
           imageFiles.map(async (file) => {
+            // Extract DateTimeOriginal from the ORIGINAL file — heic-to drops EXIF
+            // during conversion, so we must read it before the JPEG re-encode.
+            let takenAt: string | null = null
+            try {
+              const exif = await exifr.parse(file, ['DateTimeOriginal', 'CreateDate'])
+              const date = exif?.DateTimeOriginal ?? exif?.CreateDate
+              if (date instanceof Date && !isNaN(date.getTime())) {
+                takenAt = date.toISOString()
+              }
+            } catch {
+              // exifr throws on files with no EXIF — fall through to lastModified
+            }
+            if (!takenAt && file.lastModified) {
+              takenAt = new Date(file.lastModified).toISOString()
+            }
+
             const isHeic =
               /\.(heic|heif)$/i.test(file.name) ||
               file.type === 'image/heic' ||
               file.type === 'image/heif'
-            if (!isHeic) return file
+            if (!isHeic) return { file, takenAt }
 
             // sharp on the server isn't built with libheif, and next/image can't
             // render HEIC, so convert to JPEG in the browser before upload.
@@ -52,17 +70,19 @@ export function ImageUpload() {
               quality: 0.92,
             })
             const jpegName = file.name.replace(/\.(heic|heif)$/i, '.jpg')
-            return new File([jpegBlob], jpegName, {
+            const jpegFile = new File([jpegBlob], jpegName, {
               type: 'image/jpeg',
               lastModified: file.lastModified,
             })
+            return { file: jpegFile, takenAt }
           })
         )
 
         const formData = new FormData()
         formData.append('sessionId', currentSessionId)
-        processedFiles.forEach((file) => {
+        processedFiles.forEach(({ file, takenAt }) => {
           formData.append('files', file)
+          formData.append('takenAt', takenAt ?? '')
         })
 
         const response = await fetch('/api/images/upload', {
