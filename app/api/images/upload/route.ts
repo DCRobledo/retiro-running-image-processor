@@ -1,7 +1,6 @@
 import { put } from '@vercel/blob'
 import { type NextRequest, NextResponse } from 'next/server'
 import type { ImageFile } from '@/lib/types'
-import { dhash64, toHex } from '@/lib/pipeline/dhash'
 
 export async function POST(request: NextRequest) {
   console.log('[Upload] Starting upload request')
@@ -39,34 +38,21 @@ export async function POST(request: NextRequest) {
 
         const fileName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_')
         const pathname = `${sessionId}/input/${fileName}`
-        const buffer = Buffer.from(await file.arrayBuffer())
 
         console.log('[Upload] Uploading file:', fileName, 'to path:', pathname)
 
-        const blob = await put(pathname, buffer, {
+        const blob = await put(pathname, file, {
           access: 'public',
-          contentType: file.type || undefined,
         })
 
         console.log('[Upload] File uploaded successfully:', blob.url)
 
-        // Compute a perceptual hash so the pipeline can dedupe near-duplicate
-        // burst frames using the AI score as the tiebreaker. Failures are
-        // non-fatal — that image just won't be eligible for clustering.
-        let phash: string | null = null
-        try {
-          phash = toHex(await dhash64(buffer))
-        } catch (err) {
-          console.warn('[Upload] dhash failed for', fileName, err)
-        }
-
-        // Persist takenAt + phash as a sidecar so the download route can group
-        // by run-day and the pipeline can dedupe. The sharp-based edit step
-        // strips EXIF, so we read takenAt client-side and store it here keyed
-        // by sanitized filename.
+        // Persist takenAt as a sidecar so the download route can group by
+        // run-day. The sharp-based edit pipeline strips EXIF, so we read it
+        // client-side and store it here keyed by sanitized filename.
         const takenAt = takenAtValues[i] ?? ''
         const metaPath = `${sessionId}/meta/${fileName}.json`
-        await put(metaPath, JSON.stringify({ takenAt: takenAt || null, phash }), {
+        await put(metaPath, JSON.stringify({ takenAt: takenAt || null }), {
           access: 'public',
           contentType: 'application/json',
           allowOverwrite: true,

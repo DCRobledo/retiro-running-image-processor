@@ -2,8 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { list, put } from '@vercel/blob'
 import { filterPhotos, type ImageInput } from '@/lib/pipeline/filter-photos'
 import { editPhotos, type ImageToEdit } from '@/lib/pipeline/edit-photos'
-import { clusterAndMarkDuplicates, type ImageMeta } from '@/lib/pipeline/dedupe'
-import { fromHex } from '@/lib/pipeline/dhash'
+import { dedupeAi } from '@/lib/pipeline/dedupe-ai'
 
 const IMAGE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp', '.gif']
 
@@ -44,7 +43,7 @@ async function runPipelineStreaming({ sessionId, prompt, pinnedSet, log, write }
     return
   }
 
-  const imagesToFilter = inputImages.filter((img) => !pinnedSet.has(img.filename))
+  const nonPinnedImages = inputImages.filter((img) => !pinnedSet.has(img.filename))
   const pinnedImageFiles = inputImages.filter((img) => pinnedSet.has(img.filename))
 
   if (pinnedImageFiles.length > 0) {
@@ -55,6 +54,22 @@ async function runPipelineStreaming({ sessionId, prompt, pinnedSet, log, write }
     )
   }
 
+  // Step 1: AI deduplication. Send the non-pinned uploads to the vision
+  // model in batches and ask it to cluster visually near-identical frames.
+  // The model returns a "best" per group; we drop the rest before they ever
+  // reach the (more expensive) filter and edit stages.
+  log('[INFO] Starting AI deduplication...')
+  const dedup = await dedupeAi(nonPinnedImages, (m) => log(`[DEDUP] ${m}`))
+  log(
+    `[INFO] Dedup: ${dedup.groups.length} group(s) found, dropped ${dedup.droppedFilenames.size} duplicate(s), kept ${dedup.keptFilenames.size}`
+  )
+  if (dedup.errors > 0) {
+    log(`[WARN] Dedup: ${dedup.errors} batch error(s) — affected images pass through to filter`)
+  }
+
+  const imagesToFilter = nonPinnedImages.filter((img) => dedup.keptFilenames.has(img.filename))
+
+  // Step 2: AI filtering on the deduplicated set.
   log('[INFO] Starting filtering pipeline...')
   log(`[INFO] Prompt: ${prompt.substring(0, 100)}...`)
 
@@ -66,33 +81,6 @@ async function runPipelineStreaming({ sessionId, prompt, pinnedSet, log, write }
   log(
     `[INFO] Selected: ${filterResult.selected}, Rejected: ${filterResult.rejected}, Errors: ${filterResult.errors}`
   )
-
-  const metaPrefix = `${sessionId}/meta/`
-  const { blobs: metaBlobs } = await list({ prefix: metaPrefix })
-  const metaByFilename = new Map<string, ImageMeta>()
-  await Promise.all(
-    metaBlobs.map(async (meta) => {
-      if (!meta.pathname.endsWith('.json')) return
-      const filename = meta.pathname.substring(metaPrefix.length).replace(/\.json$/, '')
-      try {
-        const res = await fetch(meta.url)
-        if (!res.ok) return
-        const data = (await res.json()) as { takenAt?: string | null; phash?: string | null }
-        const d = data.takenAt ? new Date(data.takenAt) : null
-        const takenAt = d && !isNaN(d.getTime()) ? d : null
-        const phash = data.phash ? fromHex(data.phash) : null
-        metaByFilename.set(filename, { takenAt, phash })
-      } catch {
-        // ignore
-      }
-    })
-  )
-
-  const dedupResult = clusterAndMarkDuplicates(filterResult.decisions, metaByFilename, pinnedSet)
-  filterResult.decisions = dedupResult.decisions
-  if (dedupResult.duplicatesDropped > 0) {
-    log(`[INFO] Dedup: dropped ${dedupResult.duplicatesDropped} near-duplicate(s)`)
-  }
 
   const aiSelectedImages = filterResult.decisions
     .filter((d) => d.keep && !d.error)
