@@ -4,7 +4,6 @@ import { usePipelineStore } from '@/lib/store'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { PlayIcon, RefreshCwIcon, DownloadIcon } from 'lucide-react'
-import { LogsViewer } from './logs-viewer'
 import { cn } from '@/lib/utils'
 
 const statusConfig = {
@@ -79,8 +78,6 @@ export function WorkspacePanel() {
               <DownloadIcon className="h-4 w-4" />
               Download edited
             </Button>
-
-            <LogsViewer />
           </div>
         </div>
 
@@ -103,7 +100,7 @@ export function WorkspacePanel() {
         </div>
 
         {/* Summary Section */}
-        <div className="border-t border-border px-4 py-4 pb-6">
+        <div className="border-t border-border px-4 py-4 pb-6 mt-4">
           <h3 className="text-xs font-bold tracking-wide text-primary">SUMMARY</h3>
 
           <div className="mt-4 flex flex-col gap-3">

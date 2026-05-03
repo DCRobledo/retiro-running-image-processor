@@ -8,9 +8,17 @@ import { cn } from '@/lib/utils'
 import Image from 'next/image'
 
 export function ImageUpload() {
-  const { sessionId, uploadedImages, addUploadedImages, clearUploadedImages, setSessionId } = usePipelineStore()
+  const {
+    sessionId,
+    uploadedImages,
+    addUploadedImages,
+    clearUploadedImages,
+    setSessionId,
+    isUploading,
+    setIsUploading,
+    setUploadProgress,
+  } = usePipelineStore()
   const [isDragging, setIsDragging] = useState(false)
-  const [isUploading, setIsUploading] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const addMoreInputRef = useRef<HTMLInputElement>(null)
 
@@ -26,6 +34,7 @@ export function ImageUpload() {
       if (imageFiles.length === 0) return
 
       setIsUploading(true)
+      setUploadProgress({ current: 0, total: imageFiles.length })
 
       try {
         // Get or create session ID
@@ -37,6 +46,7 @@ export function ImageUpload() {
 
         const { default: exifr } = await import('exifr')
 
+        let processed = 0
         const processedFiles = await Promise.all(
           imageFiles.map(async (file) => {
             // Extract DateTimeOriginal from the ORIGINAL file — heic-to drops EXIF
@@ -59,22 +69,27 @@ export function ImageUpload() {
               /\.(heic|heif)$/i.test(file.name) ||
               file.type === 'image/heic' ||
               file.type === 'image/heif'
-            if (!isHeic) return { file, takenAt }
 
-            // sharp on the server isn't built with libheif, and next/image can't
-            // render HEIC, so convert to JPEG in the browser before upload.
-            const { heicTo } = await import('heic-to')
-            const jpegBlob = await heicTo({
-              blob: file,
-              type: 'image/jpeg',
-              quality: 0.92,
-            })
-            const jpegName = file.name.replace(/\.(heic|heif)$/i, '.jpg')
-            const jpegFile = new File([jpegBlob], jpegName, {
-              type: 'image/jpeg',
-              lastModified: file.lastModified,
-            })
-            return { file: jpegFile, takenAt }
+            let outFile = file
+            if (isHeic) {
+              // sharp on the server isn't built with libheif, and next/image can't
+              // render HEIC, so convert to JPEG in the browser before upload.
+              const { heicTo } = await import('heic-to')
+              const jpegBlob = await heicTo({
+                blob: file,
+                type: 'image/jpeg',
+                quality: 0.92,
+              })
+              const jpegName = file.name.replace(/\.(heic|heif)$/i, '.jpg')
+              outFile = new File([jpegBlob], jpegName, {
+                type: 'image/jpeg',
+                lastModified: file.lastModified,
+              })
+            }
+
+            processed++
+            setUploadProgress({ current: processed, total: imageFiles.length })
+            return { file: outFile, takenAt }
           })
         )
 
@@ -99,12 +114,13 @@ export function ImageUpload() {
         console.error('Upload failed:', error)
       } finally {
         setIsUploading(false)
+        setUploadProgress(null)
         // Reset file inputs so the same file can be selected again
         if (fileInputRef.current) fileInputRef.current.value = ''
         if (addMoreInputRef.current) addMoreInputRef.current.value = ''
       }
     },
-    [sessionId, addUploadedImages, setSessionId]
+    [sessionId, addUploadedImages, setSessionId, setIsUploading, setUploadProgress]
   )
 
   const handleDrop = useCallback(

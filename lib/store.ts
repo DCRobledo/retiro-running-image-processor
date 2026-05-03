@@ -31,6 +31,8 @@ const initialState: PipelineState = {
   },
   errorMessage: null,
   logs: [],
+  isUploading: false,
+  uploadProgress: null,
 }
 
 function calculateStatus(
@@ -199,19 +201,58 @@ export const usePipelineStore = create<PipelineState & PipelineActions>((set, ge
         body: JSON.stringify({ sessionId, prompt: promptContent, pinnedImages }),
       })
 
-      const result = await response.json()
-
       if (!response.ok) {
-        throw new Error(result.error || 'Pipeline failed')
+        const fallback = await response.json().catch(() => ({}))
+        throw new Error(fallback.error || `Pipeline failed (${response.status})`)
+      }
+
+      if (!response.body) {
+        throw new Error('Streaming response not supported by this browser')
+      }
+
+      const reader = response.body.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ''
+      let summaryFromStream: PipelineState['summary'] | null = null
+      let streamError: string | null = null
+
+      while (true) {
+        const { value, done } = await reader.read()
+        if (done) break
+        buffer += decoder.decode(value, { stream: true })
+        let nl: number
+        while ((nl = buffer.indexOf('\n')) >= 0) {
+          const raw = buffer.slice(0, nl).trim()
+          buffer = buffer.slice(nl + 1)
+          if (!raw) continue
+          try {
+            const evt = JSON.parse(raw) as
+              | { type: 'log'; line: string }
+              | { type: 'summary'; summary: PipelineState['summary'] }
+              | { type: 'error'; error: string }
+              | { type: 'done' }
+            if (evt.type === 'log') {
+              get().appendLog(evt.line)
+            } else if (evt.type === 'summary') {
+              summaryFromStream = evt.summary
+            } else if (evt.type === 'error') {
+              streamError = evt.error
+            }
+          } catch {
+            // Ignore malformed line
+          }
+        }
+      }
+
+      if (streamError) {
+        throw new Error(streamError)
       }
 
       set({
         status: 'success',
-        logs: result.logs || [],
-        summary: result.summary || get().summary,
+        summary: summaryFromStream ?? get().summary,
       })
 
-      // Refresh previews and switch to edited tab
       await get().refreshPreviews()
       get().setCurrentTab('edited')
     } catch (error) {
@@ -265,5 +306,17 @@ export const usePipelineStore = create<PipelineState & PipelineActions>((set, ge
 
   reset: () => {
     set({ ...initialState, sessionId: generateSessionId() })
+  },
+
+  setIsUploading: (value: boolean) => {
+    set({ isUploading: value })
+  },
+
+  setUploadProgress: (progress) => {
+    set({ uploadProgress: progress })
+  },
+
+  appendLog: (line: string) => {
+    set({ logs: [...get().logs, line] })
   },
 }))

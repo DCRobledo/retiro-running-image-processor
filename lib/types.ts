@@ -35,6 +35,8 @@ export interface PipelineState {
   pinnedImages: string[]
   errorMessage: string | null
   logs: string[]
+  isUploading: boolean
+  uploadProgress: { current: number; total: number } | null
 }
 
 export interface PipelineActions {
@@ -50,4 +52,7 @@ export interface PipelineActions {
   runPipeline: () => Promise<void>
   refreshPreviews: () => Promise<void>
   reset: () => void
+  setIsUploading: (value: boolean) => void
+  setUploadProgress: (progress: { current: number; total: number } | null) => void
+  appendLog: (line: string) => void
 }
