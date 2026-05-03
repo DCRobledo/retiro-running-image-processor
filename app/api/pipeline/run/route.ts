@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { list, put } from '@vercel/blob'
 import { filterPhotos, type ImageInput } from '@/lib/pipeline/filter-photos'
 import { editPhotos, type ImageToEdit } from '@/lib/pipeline/edit-photos'
+import { clusterAndMarkDuplicates, type ImageMeta } from '@/lib/pipeline/dedupe'
+import { fromHex } from '@/lib/pipeline/dhash'
 
 interface PipelineResult {
   success: boolean
@@ -87,6 +89,40 @@ export async function POST(request: NextRequest) {
 
     logs.push('[INFO] Filtering complete.')
     logs.push(`[INFO] Selected: ${filterResult.selected}, Rejected: ${filterResult.rejected}, Errors: ${filterResult.errors}`)
+
+    // Near-duplicate detection: cluster kept images by perceptual hash and
+    // demote losers to keep=false so only the highest-scored frame in each
+    // burst makes it into filtered/ and edited/.
+    const metaPrefix = `${sessionId}/meta/`
+    const { blobs: metaBlobs } = await list({ prefix: metaPrefix })
+    const metaByFilename = new Map<string, ImageMeta>()
+    await Promise.all(
+      metaBlobs.map(async (meta) => {
+        if (!meta.pathname.endsWith('.json')) return
+        const filename = meta.pathname.substring(metaPrefix.length).replace(/\.json$/, '')
+        try {
+          const res = await fetch(meta.url)
+          if (!res.ok) return
+          const data = (await res.json()) as { takenAt?: string | null; phash?: string | null }
+          const d = data.takenAt ? new Date(data.takenAt) : null
+          const takenAt = d && !isNaN(d.getTime()) ? d : null
+          const phash = data.phash ? fromHex(data.phash) : null
+          metaByFilename.set(filename, { takenAt, phash })
+        } catch {
+          // ignore — image just won't participate in clustering
+        }
+      })
+    )
+
+    const dedupResult = clusterAndMarkDuplicates(
+      filterResult.decisions,
+      metaByFilename,
+      pinnedSet
+    )
+    filterResult.decisions = dedupResult.decisions
+    if (dedupResult.duplicatesDropped > 0) {
+      logs.push(`[INFO] Dedup: dropped ${dedupResult.duplicatesDropped} near-duplicate(s)`)
+    }
 
     // Merge pinned images with AI-selected images (deduplicated)
     const aiSelectedImages = filterResult.decisions
