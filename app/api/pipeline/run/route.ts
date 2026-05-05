@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { list, put } from '@vercel/blob'
+import { listBlobs, readBlob, writeBlob } from '@/lib/storage'
 import { filterPhotos, type ImageInput } from '@/lib/pipeline/filter-photos'
 import { editPhotos, type ImageToEdit } from '@/lib/pipeline/edit-photos'
 import { dedupeAi } from '@/lib/pipeline/dedupe-ai'
@@ -22,14 +22,15 @@ async function runPipelineStreaming({ sessionId, prompt, pinnedSet, log, write }
   log('[INFO] Fetching input images from storage...')
 
   const prefix = `${sessionId}/input/`
-  const { blobs } = await list({ prefix })
+  const blobs = await listBlobs(prefix)
 
-  const inputImages: ImageInput[] = []
+  const inputImages: (ImageInput & { url: string })[] = []
   for (const blob of blobs) {
     const ext = blob.pathname.substring(blob.pathname.lastIndexOf('.')).toLowerCase()
     if (!IMAGE_EXTENSIONS.includes(ext)) continue
     const filename = blob.pathname.split('/').pop() || 'image'
-    inputImages.push({ url: blob.url, filename, pathname: blob.pathname })
+    const buffer = await readBlob(blob.pathname)
+    inputImages.push({ image: buffer, filename, pathname: blob.pathname, url: blob.url })
   }
 
   log(`[INFO] Found ${inputImages.length} input images`)
@@ -59,7 +60,10 @@ async function runPipelineStreaming({ sessionId, prompt, pinnedSet, log, write }
   // The model returns a "best" per group; we drop the rest before they ever
   // reach the (more expensive) filter and edit stages.
   log('[INFO] Starting AI deduplication...')
-  const dedup = await dedupeAi(nonPinnedImages, (m) => log(`[DEDUP] ${m}`))
+  const dedup = await dedupeAi(
+    nonPinnedImages.map((img) => ({ filename: img.filename, image: img.image })),
+    (m) => log(`[DEDUP] ${m}`)
+  )
   log(
     `[INFO] Dedup: ${dedup.groups.length} group(s) found, dropped ${dedup.droppedFilenames.size} duplicate(s), kept ${dedup.keptFilenames.size}`
   )
@@ -110,21 +114,17 @@ async function runPipelineStreaming({ sessionId, prompt, pinnedSet, log, write }
 
   log('[INFO] Copying filtered images to storage...')
   for (const img of selectedImages) {
-    const response = await fetch(img.url)
-    const buffer = Buffer.from(await response.arrayBuffer())
     const filteredPath = `${sessionId}/filtered/${img.filename}`
-    await put(filteredPath, buffer, { access: 'public' })
+    await writeBlob(filteredPath, img.image)
   }
   log(`[INFO] Copied ${selectedImages.length} filtered images`)
 
   log('[INFO] Starting editing pipeline...')
 
-  const imagesToEdit: ImageToEdit[] = []
-  for (const img of selectedImages) {
-    const response = await fetch(img.url)
-    const buffer = Buffer.from(await response.arrayBuffer())
-    imagesToEdit.push({ buffer, filename: img.filename })
-  }
+  const imagesToEdit: ImageToEdit[] = selectedImages.map((img) => ({
+    buffer: img.image,
+    filename: img.filename,
+  }))
 
   const editResult = await editPhotos(imagesToEdit, true, (message) => log(`[EDIT] ${message}`))
 
@@ -136,13 +136,13 @@ async function runPipelineStreaming({ sessionId, prompt, pinnedSet, log, write }
 
   for (const edited of editResult.edited) {
     const editedPath = `${sessionId}/edited/${edited.filename}`
-    await put(editedPath, edited.buffer, { access: 'public' })
+    await writeBlob(editedPath, edited.buffer)
     uploadedEdited++
   }
 
   for (const debug of editResult.debug) {
     const debugPath = `${sessionId}/debug/${debug.filename}`
-    await put(debugPath, debug.buffer, { access: 'public' })
+    await writeBlob(debugPath, debug.buffer)
     uploadedDebug++
   }
 

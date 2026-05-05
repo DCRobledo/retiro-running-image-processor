@@ -1,10 +1,10 @@
-import { put } from '@vercel/blob'
 import { type NextRequest, NextResponse } from 'next/server'
 import type { ImageFile } from '@/lib/types'
+import { writeBlob } from '@/lib/storage'
 
 export async function POST(request: NextRequest) {
   console.log('[Upload] Starting upload request')
-  
+
   try {
     const formData = await request.formData()
     const sessionId = formData.get('sessionId') as string
@@ -22,12 +22,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'No files provided' }, { status: 400 })
     }
 
-    // Check if BLOB_READ_WRITE_TOKEN is available
-    if (!process.env.BLOB_READ_WRITE_TOKEN) {
-      console.error('[Upload] BLOB_READ_WRITE_TOKEN is not set')
-      return NextResponse.json({ error: 'Blob storage not configured' }, { status: 500 })
-    }
-
     const results = await Promise.all(
       files.map(async (file, i): Promise<ImageFile | null> => {
         const looksLikeImageByExt = /\.(jpe?g|png|gif|webp|bmp|tiff?|heic|heif)$/i.test(file.name)
@@ -41,28 +35,23 @@ export async function POST(request: NextRequest) {
 
         console.log('[Upload] Uploading file:', fileName, 'to path:', pathname)
 
-        const blob = await put(pathname, file, {
-          access: 'public',
-        })
+        const buffer = Buffer.from(await file.arrayBuffer())
+        const stored = await writeBlob(pathname, buffer)
 
-        console.log('[Upload] File uploaded successfully:', blob.url)
+        console.log('[Upload] File uploaded successfully:', stored.url)
 
         // Persist takenAt as a sidecar so the download route can group by
         // run-day. The sharp-based edit pipeline strips EXIF, so we read it
         // client-side and store it here keyed by sanitized filename.
         const takenAt = takenAtValues[i] ?? ''
         const metaPath = `${sessionId}/meta/${fileName}.json`
-        await put(metaPath, JSON.stringify({ takenAt: takenAt || null }), {
-          access: 'public',
-          contentType: 'application/json',
-          allowOverwrite: true,
-        })
+        await writeBlob(metaPath, JSON.stringify({ takenAt: takenAt || null }))
 
         return {
           name: fileName,
-          path: blob.pathname,
+          path: stored.pathname,
           size: file.size,
-          url: blob.url,
+          url: stored.url,
         }
       })
     )

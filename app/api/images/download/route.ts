@@ -1,7 +1,7 @@
-import { list } from '@vercel/blob'
 import { type NextRequest, NextResponse } from 'next/server'
 import JSZip from 'jszip'
 import { getRunFolderName, UNKNOWN_DATE_FOLDER } from '@/lib/run-day'
+import { listBlobs, readBlob, readBlobIfExists } from '@/lib/storage'
 
 const IMAGE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp', '.gif']
 
@@ -21,7 +21,7 @@ export async function GET(request: NextRequest) {
     }
 
     const prefix = `${sessionId}/${folder}/`
-    const { blobs } = await list({ prefix })
+    const blobs = await listBlobs(prefix)
 
     const imageBlobs = blobs.filter((blob) => {
       const ext = blob.pathname.substring(blob.pathname.lastIndexOf('.')).toLowerCase()
@@ -35,7 +35,7 @@ export async function GET(request: NextRequest) {
     // Load the takenAt sidecars written at upload time. Keyed by image filename
     // so we can resolve a date even though sharp strips EXIF in the edit step.
     const metaPrefix = `${sessionId}/meta/`
-    const { blobs: metaBlobs } = await list({ prefix: metaPrefix })
+    const metaBlobs = await listBlobs(metaPrefix)
     const takenAtByFilename = new Map<string, Date | null>()
     await Promise.all(
       metaBlobs.map(async (meta) => {
@@ -44,9 +44,9 @@ export async function GET(request: NextRequest) {
           .substring(metaPrefix.length)
           .replace(/\.json$/, '')
         try {
-          const res = await fetch(meta.url)
-          if (!res.ok) return
-          const { takenAt } = (await res.json()) as { takenAt: string | null }
+          const buf = await readBlobIfExists(meta.pathname)
+          if (!buf) return
+          const { takenAt } = JSON.parse(buf.toString('utf8')) as { takenAt: string | null }
           if (takenAt) {
             const d = new Date(takenAt)
             takenAtByFilename.set(filename, isNaN(d.getTime()) ? null : d)
@@ -62,14 +62,12 @@ export async function GET(request: NextRequest) {
     const zip = new JSZip()
 
     for (const blob of imageBlobs) {
-      const response = await fetch(blob.url)
-      if (!response.ok) continue
-      const arrayBuffer = await response.arrayBuffer()
+      const buffer = await readBlob(blob.pathname)
       const fileName = blob.pathname.split('/').pop() || 'image'
 
       const takenAt = takenAtByFilename.get(fileName)
       const subFolder = takenAt ? getRunFolderName(takenAt) : UNKNOWN_DATE_FOLDER
-      zip.file(`${subFolder}/${fileName}`, arrayBuffer)
+      zip.file(`${subFolder}/${fileName}`, buffer)
     }
 
     const zipBuffer = await zip.generateAsync({ type: 'arraybuffer' })

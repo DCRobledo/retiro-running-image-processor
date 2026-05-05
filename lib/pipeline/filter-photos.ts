@@ -38,7 +38,7 @@ const PhotoAnalysisSchema = z.object({
 })
 
 async function analyzeImage(
-  imageUrl: string,
+  imageData: Buffer,
   filename: string,
   promptText: string,
   minScore: number = 70
@@ -56,7 +56,7 @@ async function analyzeImage(
           role: 'user',
           content: [
             { type: 'text', text: `Analyze this image file: ${filename}` },
-            { type: 'image', image: imageUrl },
+            { type: 'image', image: imageData },
           ],
         },
       ],
@@ -127,7 +127,7 @@ async function analyzeImage(
 }
 
 export interface ImageInput {
-  url: string
+  image: Buffer
   filename: string
   pathname: string
 }
@@ -147,7 +147,7 @@ export async function filterPhotos(
     const image = images[i]
     onProgress?.(`[${i + 1}/${images.length}] Analyzing ${image.filename}...`)
 
-    const decision = await analyzeImage(image.url, image.filename, promptText, minScore)
+    const decision = await analyzeImage(image.image, image.filename, promptText, minScore)
     decisions.push(decision)
 
     if (decision.error) {

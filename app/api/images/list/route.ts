@@ -1,6 +1,6 @@
-import { list } from '@vercel/blob'
 import { type NextRequest, NextResponse } from 'next/server'
 import type { ImageFile } from '@/lib/types'
+import { listBlobs } from '@/lib/storage'
 
 const IMAGE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp', '.gif']
 
@@ -11,7 +11,7 @@ async function getImagesFromFolder(
   const prefix = `${sessionId}/${folder}/`
 
   try {
-    const { blobs } = await list({ prefix })
+    const blobs = await listBlobs(prefix)
 
     const images: ImageFile[] = []
 

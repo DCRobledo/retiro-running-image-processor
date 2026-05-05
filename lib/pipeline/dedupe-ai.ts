@@ -39,7 +39,7 @@ const DedupeSchema = z.object({
 
 export interface DedupeAiInput {
   filename: string
-  url: string
+  image: Buffer
 }
 
 export interface DedupeGroup {
@@ -79,11 +79,11 @@ export async function dedupeAi(
     )
 
     const userContent: Array<
-      { type: 'text'; text: string } | { type: 'image'; image: string }
+      { type: 'text'; text: string } | { type: 'image'; image: Buffer }
     > = []
     for (const img of batch) {
       userContent.push({ type: 'text', text: `Filename: ${img.filename}` })
-      userContent.push({ type: 'image', image: img.url })
+      userContent.push({ type: 'image', image: img.image })
     }
     userContent.push({
       type: 'text',

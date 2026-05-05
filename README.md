@@ -186,7 +186,8 @@ Built with:
 - [AI SDK](https://ai-sdk.dev) - AI integration
 - [TensorFlow.js](https://www.tensorflow.org/js) - Person/face detection
 - [Sharp](https://sharp.pixelplumbing.com) - Image processing
-- [Vercel Blob](https://vercel.com/docs/storage/vercel-blob) - File storage
+
+Uploaded and processed images are stored on the local filesystem under `.data/<sessionId>/{input,filtered,edited,debug,meta}/`. Override the location by setting `STORAGE_DIR` in `.env.local`.
 
 ## Development
 
