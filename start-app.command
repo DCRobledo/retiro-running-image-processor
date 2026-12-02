@@ -75,7 +75,6 @@ if [ ! -f ".env.local" ]; then
         echo ""
         echo -e "${YELLOW}[IMPORTANT]${NC} Please edit .env.local and add your API keys:"
         echo "  - OPENAI_API_KEY: Required for AI filtering"
-        echo "  - BLOB_READ_WRITE_TOKEN: Required for image storage"
         echo ""
         
         # Try to open with default text editor

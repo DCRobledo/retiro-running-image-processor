@@ -65,7 +65,6 @@ if not exist ".env.local" (
         echo.
         echo [IMPORTANT] Please edit .env.local and add your API keys:
         echo   - OPENAI_API_KEY: Required for AI filtering
-        echo   - BLOB_READ_WRITE_TOKEN: Required for image storage
         echo.
         echo Opening .env.local for editing...
         notepad ".env.local"
